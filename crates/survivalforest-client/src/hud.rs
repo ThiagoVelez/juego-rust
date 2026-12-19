@@ -4,7 +4,7 @@
 use crate::player::{Mode, Player, WorldPos};
 use crate::sky::GameTime;
 use crate::streaming::{Streaming, World};
-use crate::textures::{T, paint_tiles};
+use crate::textures::T;
 use bevy::asset::RenderAssetUsages;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::image::ImageSampler;
@@ -73,22 +73,38 @@ fn icon_image(t: Vec<u8>) -> Image {
     img
 }
 
-pub fn setup_icons(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let icons: Vec<Handle<Image>> = paint_tiles()
+/// Iconos de los objetos con el TexturePack indicado: los bloques usan su textura de lado.
+pub fn item_icon_map(
+    images: &mut Assets<Image>,
+    pack: Option<&std::path::Path>,
+) -> std::collections::HashMap<ItemId, Handle<Image>> {
+    let icons: Vec<Handle<Image>> = crate::texture_pack::tiles_for(pack)
         .into_iter()
         .map(|t| images.add(icon_image(t)))
         .collect();
     let mut by_item = std::collections::HashMap::new();
     for it in items() {
-        let h = match it.places {
-            Some(b) => icons[b.def().tex[1] as usize].clone(),
-            None => match crate::icons::item_icon(&it.key) {
+        let own = crate::texture_pack::item_override(pack, &it.key);
+        let h = match (own, it.places) {
+            (Some(t), _) => images.add(icon_image(t)),
+            (None, Some(b)) => icons[b.def().tex[1] as usize].clone(),
+            (None, None) => match crate::icons::item_icon(&it.key) {
                 Some(t) => images.add(icon_image(t)),
                 None => continue,
             },
         };
         by_item.insert(it.id, h);
     }
+    by_item
+}
+
+pub fn setup_icons(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    settings: Option<Res<crate::settings::Settings>>,
+) {
+    let pack = settings.and_then(|s| crate::texture_pack::pack_path(s.texture_pack.as_deref()));
+    let by_item = item_icon_map(&mut images, pack.as_deref());
     commands.insert_resource(ItemIcons(by_item));
     let hud = crate::icons::HUD_ICONS
         .iter()

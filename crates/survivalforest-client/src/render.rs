@@ -1,6 +1,6 @@
 //! Material de bloques: array de texturas, AO, luz de cielo/bloque y niebla.
 
-use crate::textures::{T, paint_tiles};
+use crate::textures::T;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology};
@@ -11,7 +11,6 @@ use bevy::render::render_resource::{
     TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension, VertexFormat,
 };
 use bevy::shader::ShaderRef;
-use survivalforest_core::block::TILE_NAMES;
 use survivalforest_world::MeshData;
 
 pub const ATTRIBUTE_LAYER: MeshVertexAttribute =
@@ -79,22 +78,17 @@ impl Material for BlockMaterial {
 /// Los tres materiales de bloques, que comparten el array de texturas.
 #[derive(Resource)]
 pub struct BlockMaterials {
+    /// Array de texturas compartido (se reemplaza al cambiar de TexturePack).
+    pub tiles: Handle<Image>,
     pub opaque: Handle<BlockMaterial>,
     pub cutout: Handle<BlockMaterial>,
     pub water: Handle<BlockMaterial>,
 }
 
-/// Crea la imagen del array de texturas (una capa por nombre de `TILE_NAMES`).
-pub fn tiles_image() -> Image {
-    let tiles = paint_tiles();
-    let mut data = Vec::with_capacity(tiles.len() * T * T * 4);
-    for (i, t) in tiles.iter().enumerate() {
-        let custom = std::path::Path::new("assets/textures").join(format!("{}.png", TILE_NAMES[i]));
-        match load_pack_png(&custom) {
-            Some(px) => data.extend_from_slice(&px),
-            None => data.extend_from_slice(t),
-        }
-    }
+/// Crea la imagen del array de texturas (una capa por nombre de `TILE_NAMES`), con el
+/// TexturePack indicado encima de las texturas originales.
+pub fn tiles_image(pack: Option<&std::path::Path>) -> Image {
+    let tiles = crate::texture_pack::tiles_for(pack);
     let mut img = Image::new(
         Extent3d {
             width: T as u32,
@@ -102,7 +96,7 @@ pub fn tiles_image() -> Image {
             depth_or_array_layers: tiles.len() as u32,
         },
         TextureDimension::D2,
-        data,
+        tiles.concat(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
@@ -112,25 +106,6 @@ pub fn tiles_image() -> Image {
     });
     img.sampler = ImageSampler::nearest();
     img
-}
-
-/// PNG de un TexturePack (32×32, o 16×16 ampliado); `None` si no existe o no encaja.
-fn load_pack_png(path: &std::path::Path) -> Option<Vec<u8>> {
-    let bytes = std::fs::read(path).ok()?;
-    let img = Image::from_buffer(
-        &bytes,
-        bevy::image::ImageType::Extension("png"),
-        bevy::image::CompressedImageFormats::NONE,
-        true,
-        ImageSampler::nearest(),
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .ok()?;
-    let rgba = img.convert(TextureFormat::Rgba8UnormSrgb)?;
-    if rgba.width() != rgba.height() {
-        return None;
-    }
-    crate::textures::fit_tile(rgba.data.as_ref()?, rgba.width() as usize)
 }
 
 /// Color del horizonte (niebla y fondo) de día.
@@ -149,9 +124,11 @@ pub fn setup_materials(
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<BlockMaterial>>,
     vd: Res<crate::streaming::ViewDistance>,
+    settings: Option<Res<crate::settings::Settings>>,
 ) {
     let (near, far) = fog_range(vd.0, 0.0);
-    let tiles = images.add(tiles_image());
+    let pack = settings.and_then(|s| crate::texture_pack::pack_path(s.texture_pack.as_deref()));
+    let tiles = images.add(tiles_image(pack.as_deref()));
     let p = |mode| BlockParams {
         fog_color: LinearRgba::from(HORIZON).to_vec4(),
         sun_light: 1.0,
@@ -160,6 +137,7 @@ pub fn setup_materials(
         mode,
     };
     commands.insert_resource(BlockMaterials {
+        tiles: tiles.clone(),
         opaque: mats.add(BlockMaterial {
             tiles: tiles.clone(),
             params: p(0),

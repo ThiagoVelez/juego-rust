@@ -101,6 +101,7 @@ pub enum Action {
     Volume(i32),
     InfoPanel,
     Sensitivity(i32),
+    TexturePack(i32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -468,6 +469,23 @@ pub fn rebuild_menu(
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
                     ));
+                    let packs = crate::texture_pack::list_packs(&crate::texture_pack::packs_dir());
+                    let pack_name = s
+                        .texture_pack
+                        .as_deref()
+                        .and_then(|f| packs.iter().find(|p| p.folder == f))
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| "Originales".into());
+                    c.spawn(row(
+                        format!("Texturas: {pack_name}"),
+                        Action::TexturePack(-1),
+                        Action::TexturePack(1),
+                    ));
+                    c.spawn(txt(
+                        format!("Paquetes en {}", crate::texture_pack::packs_dir().display()),
+                        12.0,
+                        MUTED,
+                    ));
                     c.spawn(button("Listo", Action::Back, 300.0, false));
                 })
                 .id()
@@ -822,6 +840,12 @@ pub fn handle_actions(
         }
         Action::InfoPanel => {
             settings.info_panel = !settings.info_panel;
+            settings.save();
+        }
+        Action::TexturePack(d) => {
+            let packs = crate::texture_pack::list_packs(&crate::texture_pack::packs_dir());
+            settings.texture_pack =
+                crate::texture_pack::next_pack(settings.texture_pack.as_deref(), &packs, d);
             settings.save();
         }
         Action::Sensitivity(d) => {

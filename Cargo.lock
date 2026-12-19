@@ -5200,6 +5200,7 @@ version = "0.4.1"
 dependencies = [
  "bevy",
  "lz4_flex",
+ "png",
  "postcard",
  "ron",
  "serde",

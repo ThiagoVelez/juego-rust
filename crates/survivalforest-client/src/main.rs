@@ -32,6 +32,7 @@ mod sky;
 mod smoke_lan;
 mod streaming;
 mod survival;
+mod texture_pack;
 mod textures;
 mod weather_view;
 
@@ -71,6 +72,7 @@ fn main() {
                 .unwrap_or(20.0)
         });
     let settings = Settings::load();
+    texture_pack::ensure_readme(&texture_pack::packs_dir());
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -124,6 +126,7 @@ fn main() {
     .init_resource::<streaming::ExtraFoci>()
     .add_message::<RemeshRequest>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
+    .add_systems(Update, texture_pack::apply_texture_pack)
     // Estados
     .add_systems(
         OnEnter(AppState::Menu),
