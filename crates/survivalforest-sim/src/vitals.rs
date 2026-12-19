@@ -151,6 +151,16 @@ impl Vitals {
         self.saturation = (self.saturation + f.saturation).min(self.hunger);
     }
 
+    /// Daño de una criatura u otra fuente. En creativo no hace nada. Devuelve el daño aplicado.
+    pub fn damage(&mut self, amount: f32, mode: GameMode) -> f32 {
+        if mode == GameMode::Creative || amount <= 0.0 {
+            return 0.0;
+        }
+        let d = amount.min(self.health);
+        self.health -= d;
+        d
+    }
+
     pub fn is_dead(&self) -> bool {
         self.health <= 0.0
     }

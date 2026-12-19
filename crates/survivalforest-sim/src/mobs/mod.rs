@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod body;
+pub mod combat;
 pub mod path;
 pub mod spawn;
 
@@ -57,6 +58,10 @@ pub struct AiMemory {
     pub climbing: bool,
     /// Voladoras: altura a la que ir en lugar de la de crucero.
     pub fly_to: Option<f64>,
+    /// Empuje de un golpe (velocidad horizontal que se apaga sola).
+    pub knock: DVec3,
+    /// Segundos hasta la próxima quemadura mientras está en el fuego.
+    pub burn_t: f32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -259,7 +264,23 @@ impl Mobs {
             }
             let wish = self.think(i, c, &mut events);
             let m = &mut self.list[i];
+            let wish = wish + m.ai.knock;
+            m.ai.knock *= (1.0 - 8.0 * dt as f64).max(0.0);
             body::step(c.w, m, wish, dt as f64);
+            if c.fires.burning_at(&m.aabb()) {
+                m.ai.burn_t -= dt;
+                if m.ai.burn_t <= 0.0 {
+                    m.ai.burn_t = 1.0;
+                    let dmg = survivalforest_core::tuning::tuning().fire_damage_per_sec;
+                    events.extend(self.hurt_index(i, dmg));
+                }
+            } else {
+                m.ai.burn_t = 0.0;
+            }
+            let m = &mut self.list[i];
+            if m.dying >= 1.0 {
+                continue;
+            }
             m.age += dt;
             m.hurt_t = (m.hurt_t - dt).max(0.0);
             m.breed_cd = (m.breed_cd - dt).max(0.0);
@@ -309,6 +330,8 @@ impl Mobs {
 
 #[cfg(test)]
 mod ai_tests;
+#[cfg(test)]
+mod combat_tests;
 #[cfg(test)]
 mod spawn_tests;
 #[cfg(test)]

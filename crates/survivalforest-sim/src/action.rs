@@ -35,4 +35,8 @@ pub enum Action {
     Craft,
     Respawn,
     Eat,
+    /// Golpear a una criatura con lo que se tiene en la mano.
+    Attack(crate::mobs::MobId),
+    /// Dar de comer a una criatura lo que se tiene en la mano.
+    Feed(crate::mobs::MobId),
 }
