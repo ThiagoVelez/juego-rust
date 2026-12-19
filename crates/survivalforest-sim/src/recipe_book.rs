@@ -29,11 +29,14 @@ pub fn fold(s: &str) -> String {
 /// Objetos cuyo nombre contiene el texto (vacío: todos), en el orden de la lista.
 pub fn search(q: &str) -> Vec<ItemId> {
     let q = fold(q.trim());
-    items()
+    let mut found: Vec<ItemId> = items()
         .iter()
         .filter(|d| q.is_empty() || fold(&d.name_es).contains(&q))
         .map(|d| d.id)
-        .collect()
+        .collect();
+    // Agrupados por pestaña, como la lista creativa (orden estable dentro de cada una).
+    found.sort_by_key(|i| survivalforest_core::category::category(*i));
+    found
 }
 
 /// Cómo se hace un objeto: recetas de crafteo y de horno que lo dan.
@@ -85,6 +88,18 @@ pub fn station(s: &Source) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_lists_items_grouped_by_category() {
+        use survivalforest_core::category::category;
+        let all = search("");
+        let cats: Vec<_> = all.iter().map(|i| category(*i)).collect();
+        assert!(
+            cats.windows(2).all(|w| w[0] <= w[1]),
+            "agrupados por pestaña"
+        );
+        assert_eq!(all.len(), survivalforest_core::item::items().len());
+    }
+
     use super::*;
     use survivalforest_core::item::item_by_key;
 

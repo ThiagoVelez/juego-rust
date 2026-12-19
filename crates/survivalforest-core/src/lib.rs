@@ -1,6 +1,7 @@
 //! Tipos compartidos de SurvivalForest: coordenadas, bloques y modos de juego.
 
 pub mod block;
+pub mod category;
 pub mod coords;
 pub mod item;
 pub mod mob;
