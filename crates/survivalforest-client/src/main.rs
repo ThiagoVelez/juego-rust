@@ -244,7 +244,7 @@ fn main() {
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)
-            .add_systems(Update, (shot_setup, shot_recipe, smoke_test));
+            .add_systems(Update, (shot_setup, shot_recipe, shot_mobs, smoke_test));
     }
     app.run();
 }
@@ -427,5 +427,94 @@ fn shot_recipe(mut rb: ResMut<recipes_view::RecipeBrowser>, mut done: Local<bool
     *done = true;
     if let Some(id) = arg_after("--shot-receta").and_then(|k| item_by_key(&k)) {
         rb.open(id);
+    }
+}
+
+/// Depuración: `--shot-screen criaturas` pone las 12 criaturas en fila sobre una plataforma.
+#[allow(clippy::too_many_arguments)]
+fn shot_mobs(
+    time: Res<Time>,
+    smoke: Res<Smoke>,
+    state: Res<State<AppState>>,
+    world: Option<ResMut<streaming::World>>,
+    ex: Option<ResMut<survival::WorldExtras>>,
+    mut remesh: MessageWriter<streaming::RemeshRequest>,
+    mut q: Query<(&mut player::Player, &mut player::WorldPos)>,
+    mut done: Local<u8>,
+    mut base0: Local<Option<survivalforest_core::BlockPos>>,
+) {
+    if arg_after("--shot-screen").as_deref() != Some("criaturas") {
+        return;
+    }
+    let (Some(mut world), Some(mut ex)) = (world, ex) else {
+        return;
+    };
+    if *state.get() != AppState::InGame || time.elapsed_secs() < smoke.0 - 6.0 {
+        return;
+    }
+    let Ok((mut p, mut wp)) = q.single_mut() else {
+        return;
+    };
+    use bevy::math::DVec3;
+    use survivalforest_core::BlockPos;
+    let base = *base0.get_or_insert(BlockPos::new(
+        wp.pos.x.floor() as i32,
+        wp.pos.y.floor() as i32 + 14,
+        wp.pos.z.floor() as i32,
+    ));
+    // Mantener al jugador quieto mirando la fila.
+    let eye = DVec3::new(
+        base.x as f64 + 0.5,
+        base.y as f64 + 2.6,
+        base.z as f64 + 10.5,
+    );
+    wp.pos = eye;
+    wp.prev = eye;
+    p.vel = DVec3::ZERO;
+    p.flying = true;
+    p.yaw = 0.0;
+    p.pitch = -0.22;
+    if *done == 0 {
+        *done = 1;
+        for dx in -16..=16 {
+            for dz in -12..=6 {
+                let b = BlockPos::new(base.x + dx, base.y, base.z + dz);
+                streaming::set_block(
+                    &mut world,
+                    b,
+                    survivalforest_core::block::GRASS,
+                    &mut remesh,
+                );
+                for dy in 1..10 {
+                    let a = BlockPos::new(base.x + dx, base.y + dy, base.z + dz);
+                    streaming::set_block(
+                        &mut world,
+                        a,
+                        survivalforest_core::block::AIR,
+                        &mut remesh,
+                    );
+                }
+            }
+        }
+    }
+    if *done == 1 && time.elapsed_secs() >= smoke.0 - 1.2 {
+        *done = 2;
+        let kinds = survivalforest_core::mob::mob_kinds();
+        for (i, d) in kinds.iter().enumerate() {
+            let row = (i / 6) as f64;
+            let col = (i % 6) as f64;
+            let k = survivalforest_core::mob::mob_by_key(&d.key).expect("criatura");
+            let pos = DVec3::new(
+                base.x as f64 - 8.0 + col * 3.3,
+                base.y as f64 + 1.0,
+                base.z as f64 - 1.0 + row * 4.0,
+            );
+            ex.mobs.spawn(k, pos, false);
+        }
+    }
+    // Que no paseen ni se desvanezcan durante la foto.
+    for m in &mut ex.mobs.list {
+        m.vel = DVec3::ZERO;
+        m.yaw = std::f32::consts::PI;
     }
 }
