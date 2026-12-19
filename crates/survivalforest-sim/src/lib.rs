@@ -6,6 +6,7 @@ pub mod crafting;
 pub mod death;
 pub mod drops;
 pub mod edit;
+pub mod fire;
 pub mod furnace;
 pub mod grindstone;
 pub mod inventory;
@@ -15,6 +16,8 @@ pub mod physics;
 pub mod raycast;
 pub mod rng;
 pub mod swim;
+#[cfg(test)]
+pub(crate) mod testworld;
 pub mod time;
 pub mod vitals;
 pub mod weather;
