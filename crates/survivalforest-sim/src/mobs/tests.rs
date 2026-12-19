@@ -205,3 +205,14 @@ fn same_seed_same_behavior() {
         "debería deambular"
     );
 }
+
+#[test]
+fn adopted_mobs_get_fresh_ids() {
+    let mut a = Mobs::new(1);
+    a.spawn(k("hen"), DVec3::ZERO, false);
+    let mut b = Mobs::new(2);
+    b.spawn(k("goat"), DVec3::ZERO, false);
+    a.adopt(b.list.clone());
+    assert_eq!(a.list.len(), 2);
+    assert_ne!(a.list[0].id, a.list[1].id);
+}

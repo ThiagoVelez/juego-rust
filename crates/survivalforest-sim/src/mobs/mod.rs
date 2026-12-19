@@ -225,6 +225,15 @@ impl Mobs {
         id
     }
 
+    /// Añade criaturas leídas del disco con ids nuevos (los guardados pueden repetirse).
+    pub fn adopt(&mut self, list: Vec<Mob>) {
+        for mut m in list {
+            m.id = self.next_id.max(1);
+            self.next_id = m.id + 1;
+            self.list.push(m);
+        }
+    }
+
     pub fn get(&self, id: MobId) -> Option<&Mob> {
         self.list.iter().find(|m| m.id == id)
     }

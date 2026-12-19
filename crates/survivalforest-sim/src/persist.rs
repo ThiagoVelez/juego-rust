@@ -4,17 +4,21 @@
 use crate::containers::BlockEntities;
 use crate::drops::GroundItems;
 use crate::inventory::Inventory;
+use crate::mobs::{Mob, Mobs};
 use crate::vitals::Vitals;
 use crate::xp::Experience;
+use glam::DVec3;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use survivalforest_core::BlockPos;
+use survivalforest_core::mob::Category;
 use survivalforest_world::save::{ron_read, ron_write};
 
 pub const SURVIVAL_VERSION: u32 = 1;
-pub const EXTRAS_VERSION: u32 = 1;
+/// 2: criaturas pacíficas y neutrales (`mobs`).
+pub const EXTRAS_VERSION: u32 = 2;
 
 /// Lo del jugador que añade la etapa 2.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,14 +103,30 @@ struct ExtrasFile {
     version: u32,
     block_entities: Vec<(BlockPos, crate::containers::BlockEntity)>,
     ground_items: GroundItems,
+    #[serde(default)]
+    mobs: Vec<Mob>,
 }
 
-/// Guarda los baúles, hornos y objetos de una región (los demás se ignoran).
+fn region_at(p: DVec3) -> (i32, i32) {
+    region_of(BlockPos::new(
+        p.x.floor() as i32,
+        p.y.floor() as i32,
+        p.z.floor() as i32,
+    ))
+}
+
+/// Solo se guardan las pacíficas y las neutrales; las hostiles vuelven a aparecer.
+fn saved(m: &Mob) -> bool {
+    m.def().category != Category::Hostile
+}
+
+/// Guarda los baúles, hornos, objetos y criaturas de una región (los demás se ignoran).
 pub fn save_extras(
     world_dir: &Path,
     r: (i32, i32),
     be: &BlockEntities,
     items: &GroundItems,
+    mobs: &[Mob],
 ) -> io::Result<()> {
     let mut block_entities: Vec<_> =
         be.0.iter()
@@ -128,8 +148,13 @@ pub fn save_extras(
             .cloned()
             .collect(),
     );
+    let mobs: Vec<Mob> = mobs
+        .iter()
+        .filter(|m| saved(m) && region_at(m.pos) == r)
+        .cloned()
+        .collect();
     let path = extras_file(world_dir, r);
-    if block_entities.is_empty() && ground_items.0.is_empty() {
+    if block_entities.is_empty() && ground_items.0.is_empty() && mobs.is_empty() {
         if path.exists() {
             std::fs::remove_file(&path)?;
         }
@@ -141,12 +166,13 @@ pub fn save_extras(
             version: EXTRAS_VERSION,
             block_entities,
             ground_items,
+            mobs,
         },
     )
 }
 
 /// Regiones que tienen algo que guardar.
-pub fn regions_in(be: &BlockEntities, items: &GroundItems) -> BTreeSet<(i32, i32)> {
+pub fn regions_in(be: &BlockEntities, items: &GroundItems, mobs: &[Mob]) -> BTreeSet<(i32, i32)> {
     let mut out: BTreeSet<_> = be.0.keys().map(|p| region_of(*p)).collect();
     out.extend(items.0.iter().map(|i| {
         region_of(BlockPos::new(
@@ -155,6 +181,7 @@ pub fn regions_in(be: &BlockEntities, items: &GroundItems) -> BTreeSet<(i32, i32
             i.pos.z.floor() as i32,
         ))
     }));
+    out.extend(mobs.iter().filter(|m| saved(m)).map(|m| region_at(m.pos)));
     out
 }
 
@@ -163,9 +190,10 @@ pub fn save_all_extras(
     world_dir: &Path,
     be: &BlockEntities,
     items: &GroundItems,
+    mobs: &Mobs,
 ) -> io::Result<()> {
-    for r in regions_in(be, items) {
-        save_extras(world_dir, r, be, items)?;
+    for r in regions_in(be, items, &mobs.list) {
+        save_extras(world_dir, r, be, items, &mobs.list)?;
     }
     Ok(())
 }
@@ -175,15 +203,16 @@ pub fn save_all_extras(
 pub fn try_load_extras(
     world_dir: &Path,
     r: (i32, i32),
-) -> Result<(BlockEntities, GroundItems), String> {
+) -> Result<(BlockEntities, GroundItems, Vec<Mob>), String> {
     let path = extras_file(world_dir, r);
     if !path.exists() {
-        return Ok((BlockEntities::default(), GroundItems::default()));
+        return Ok(Default::default());
     }
     match ron_read::<ExtrasFile>(&path) {
         Ok(f) => Ok((
             BlockEntities(f.block_entities.into_iter().collect()),
             f.ground_items,
+            f.mobs,
         )),
         Err(e) => {
             backup(&path);
@@ -193,8 +222,21 @@ pub fn try_load_extras(
 }
 
 /// Como `try_load_extras`, pero un archivo dañado cuenta como vacío.
-pub fn load_extras(world_dir: &Path, r: (i32, i32)) -> (BlockEntities, GroundItems) {
+pub fn load_extras(world_dir: &Path, r: (i32, i32)) -> (BlockEntities, GroundItems, Vec<Mob>) {
     try_load_extras(world_dir, r).unwrap_or_default()
+}
+
+fn fires_file(world_dir: &Path) -> PathBuf {
+    world_dir.join("fires.ron")
+}
+
+/// Fuegos encendidos al guardar. Sin archivo (mundos anteriores): ninguno.
+pub fn load_fires(world_dir: &Path, seed: u64) -> crate::fire::Fires {
+    ron_read(&fires_file(world_dir)).unwrap_or_else(|_| crate::fire::Fires::new(seed))
+}
+
+pub fn save_fires(world_dir: &Path, f: &crate::fire::Fires) -> io::Result<()> {
+    ron_write(&fires_file(world_dir), f)
 }
 
 #[cfg(test)]
@@ -266,9 +308,9 @@ mod tests {
         let mut items = GroundItems::default();
         items.spawn(DVec3::new(5.5, 71.0, 5.5), st("cobble", 9), 300.0);
         items.spawn_orb(DVec3::new(6.5, 71.0, 5.5), 4.0, 600.0);
-        save_all_extras(d.path(), &be, &items).unwrap();
-        let (be0, it0) = load_extras(d.path(), (0, 0));
-        let (be1, _) = load_extras(d.path(), (-2, 0));
+        save_all_extras(d.path(), &be, &items, &crate::mobs::Mobs::default()).unwrap();
+        let (be0, it0, _) = load_extras(d.path(), (0, 0));
+        let (be1, _, _) = load_extras(d.path(), (-2, 0));
         assert_eq!(be0.0.len(), 1);
         assert_eq!(be1.0.len(), 1);
         assert_eq!(it0, items);
@@ -287,8 +329,14 @@ mod tests {
         xp.add(10.0);
         let mut g = GroundItems::default();
         crate::death::die(&mut inv, &mut xp, &mut g, DVec3::new(100.0, 64.0, 100.0));
-        save_all_extras(d.path(), &BlockEntities::default(), &g).unwrap();
-        let (_, back) = load_extras(d.path(), region_of(BlockPos::new(100, 64, 100)));
+        save_all_extras(
+            d.path(),
+            &BlockEntities::default(),
+            &g,
+            &crate::mobs::Mobs::default(),
+        )
+        .unwrap();
+        let (_, back, _) = load_extras(d.path(), region_of(BlockPos::new(100, 64, 100)));
         assert_eq!(back, g);
     }
 
@@ -334,7 +382,93 @@ mod tests {
     #[test]
     fn missing_extras_file_is_empty() {
         let d = tempfile::tempdir().unwrap();
-        let (be, it) = load_extras(d.path(), (7, 7));
+        let (be, it, _) = load_extras(d.path(), (7, 7));
         assert!(be.0.is_empty() && it.0.is_empty());
+    }
+
+    fn mobs_with_hostile() -> crate::mobs::Mobs {
+        use survivalforest_core::mob::mob_by_key;
+        let mut m = crate::mobs::Mobs::new(1);
+        m.spawn(
+            mob_by_key("paramo_cow").unwrap(),
+            DVec3::new(3.5, 70.0, 4.5),
+            false,
+        );
+        m.spawn(
+            mob_by_key("spectacled_bear").unwrap(),
+            DVec3::new(9.5, 70.0, 4.5),
+            true,
+        );
+        m.spawn(
+            mob_by_key("wendigo").unwrap(),
+            DVec3::new(5.5, 70.0, 4.5),
+            false,
+        );
+        m.spawn(
+            mob_by_key("hen").unwrap(),
+            DVec3::new(600.5, 70.0, 4.5),
+            false,
+        );
+        m
+    }
+
+    #[test]
+    fn mobs_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("region")).unwrap();
+        let m = mobs_with_hostile();
+        save_all_extras(
+            d.path(),
+            &BlockEntities::default(),
+            &GroundItems::default(),
+            &m,
+        )
+        .unwrap();
+        let (_, _, here) = try_load_extras(d.path(), (0, 0)).unwrap();
+        let (_, _, far) = try_load_extras(d.path(), (1, 0)).unwrap();
+        let keys: Vec<_> = here.iter().map(|x| x.def().key.as_str()).collect();
+        assert_eq!(keys, ["paramo_cow", "spectacled_bear"]);
+        assert!(here[1].baby());
+        assert_eq!(here[0].pos, DVec3::new(3.5, 70.0, 4.5));
+        assert_eq!(far.len(), 1);
+    }
+
+    #[test]
+    fn hostiles_not_saved() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("region")).unwrap();
+        let m = mobs_with_hostile();
+        save_extras(
+            d.path(),
+            (0, 0),
+            &BlockEntities::default(),
+            &GroundItems::default(),
+            &m.list,
+        )
+        .unwrap();
+        let (_, _, here) = try_load_extras(d.path(), (0, 0)).unwrap();
+        assert!(here.iter().all(|x| x.def().key != "wendigo"));
+    }
+
+    #[test]
+    fn stage2_extras_file_loads_without_mobs() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("region")).unwrap();
+        std::fs::write(
+            d.path().join("region").join("r.0.0.extra.ron"),
+            "(version: 1, block_entities: [], ground_items: ([(pos: (1.0, 70.0, 1.0), vel: (0.0, 0.0, 0.0), stack: Some((item: \"coal\", count: 2)), xp: 0.0, age: 0.0, ttl: 300.0)]))",
+        )
+        .unwrap();
+        let (_, items, mobs) = try_load_extras(d.path(), (0, 0)).unwrap();
+        assert_eq!(items.0.len(), 1);
+        assert!(mobs.is_empty());
+    }
+
+    #[test]
+    fn fires_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        let f = crate::fire::Fires::new(5);
+        save_fires(d.path(), &f).unwrap();
+        assert!(load_fires(d.path(), 5).is_empty());
     }
 }

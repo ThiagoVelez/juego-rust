@@ -67,6 +67,8 @@ impl PlayerState {
 pub struct WorldExtras {
     pub be: BlockEntities,
     pub items: GroundItems,
+    /// Criaturas del mundo abierto (las de las regiones leídas y las que aparecen).
+    pub mobs: survivalforest_sim::mobs::Mobs,
     pub loaded: HashSet<(i32, i32)>,
     /// Regiones cuyo archivo estaba dañado: no se leen ni se escriben más (hay una copia `.bak`).
     pub failed: HashSet<(i32, i32)>,
@@ -151,10 +153,11 @@ pub fn load_nearby_regions(dir: &std::path::Path, ex: &mut WorldExtras, feet: DV
                 continue;
             }
             match try_load_extras(dir, k) {
-                Ok((be, items)) => {
+                Ok((be, items, mobs)) => {
                     ex.loaded.insert(k);
                     ex.be.0.extend(be.0);
                     ex.items.0.extend(items.0);
+                    ex.mobs.adopt(mobs);
                 }
                 Err(e) => {
                     warn!(

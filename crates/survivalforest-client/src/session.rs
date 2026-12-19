@@ -208,13 +208,17 @@ pub fn save_world(
         if let Err(e) = survivalforest_sim::persist::save_survival(&world.dir, &st.to_save()) {
             warn!("No se pudo guardar el inventario: {e}");
         }
-        let mut regions = survivalforest_sim::persist::regions_in(&ex.be, &ex.items);
+        let mut regions = survivalforest_sim::persist::regions_in(&ex.be, &ex.items, &ex.mobs.list);
         regions.extend(ex.loaded.iter().copied());
         // Una región cuyo archivo no se pudo leer no se reescribe (se conserva el original).
         for r in regions.into_iter().filter(|r| !ex.failed.contains(r)) {
-            if let Err(e) =
-                survivalforest_sim::persist::save_extras(&world.dir, r, &ex.be, &ex.items)
-            {
+            if let Err(e) = survivalforest_sim::persist::save_extras(
+                &world.dir,
+                r,
+                &ex.be,
+                &ex.items,
+                &ex.mobs.list,
+            ) {
                 warn!("No se pudieron guardar los baúles y objetos: {e}");
             }
         }
