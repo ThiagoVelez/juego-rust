@@ -5,7 +5,6 @@
 use crate::Aabb;
 use crate::rng::SimRng;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use survivalforest_core::block::{AIR, FIRE};
 use survivalforest_core::item::block_rules;
 use survivalforest_core::tuning::tuning;
