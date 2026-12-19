@@ -14,6 +14,13 @@ pub struct Settings {
     /// Volumen general (0..=1).
     #[serde(default = "default_volume")]
     pub volume: f32,
+    /// Panel «qué estoy mirando».
+    #[serde(default = "yes")]
+    pub info_panel: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_volume() -> f32 {
@@ -28,6 +35,7 @@ impl Default for Settings {
             sensitivity: 1.0,
             language: "es".into(),
             volume: default_volume(),
+            info_panel: true,
         }
     }
 }
@@ -108,6 +116,7 @@ mod tests {
             sensitivity: -1.0,
             language: "es".into(),
             volume: 3.0,
+            info_panel: true,
         }
         .clamped();
         assert_eq!(s.volume, 1.0);
@@ -123,5 +132,6 @@ mod tests {
             ron::from_str("(view_distance: 10, fov: 80.0, sensitivity: 1.0, language: \"es\")")
                 .unwrap();
         assert_eq!(s.volume, 0.8);
+        assert!(s.info_panel, "los ajustes viejos traen el panel encendido");
     }
 }

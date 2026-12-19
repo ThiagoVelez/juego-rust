@@ -50,6 +50,7 @@ pub enum Action {
     ViewDistance(i32),
     Fov(i32),
     Volume(i32),
+    InfoPanel,
     Sensitivity(i32),
 }
 
@@ -369,6 +370,14 @@ pub fn rebuild_menu(
                         Action::Volume(1),
                     ));
                     c.spawn(row(
+                        format!(
+                            "Panel de información: {}",
+                            if s.info_panel { "Sí" } else { "No" }
+                        ),
+                        Action::InfoPanel,
+                        Action::InfoPanel,
+                    ));
+                    c.spawn(row(
                         format!("Sensibilidad del ratón: {:.1}", s.sensitivity),
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
@@ -557,6 +566,10 @@ pub fn handle_actions(
         }
         Action::Volume(d) => {
             settings.volume = ((settings.volume * 10.0).round() + d as f32).clamp(0.0, 10.0) / 10.0;
+            settings.save();
+        }
+        Action::InfoPanel => {
+            settings.info_panel = !settings.info_panel;
             settings.save();
         }
         Action::Sensitivity(d) => {

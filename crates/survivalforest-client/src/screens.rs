@@ -364,6 +364,7 @@ pub fn open_screens(
     mut ui: ResMut<UiOpen>,
     mut esc: ResMut<EscConsumed>,
     world: Option<Res<crate::streaming::World>>,
+    rb: Res<crate::recipes_view::RecipeBrowser>,
     mut cursor: Single<&mut CursorOptions>,
     q: Single<&WorldPos, With<Player>>,
 ) {
@@ -395,7 +396,7 @@ pub fn open_screens(
                 _ => ex.be.on_placed(pos, b),
             }
         }
-    } else if keys.just_pressed(KeyCode::KeyE) {
+    } else if keys.just_pressed(KeyCode::KeyE) && !rb.focused {
         if ss.screen == GameScreen::None {
             ss.screen = if mode.0 == GameMode::Creative {
                 GameScreen::CreativeList

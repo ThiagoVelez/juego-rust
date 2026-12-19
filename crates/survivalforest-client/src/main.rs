@@ -12,9 +12,11 @@ mod drops_view;
 mod hud;
 mod icons;
 mod interact;
+mod look_view;
 mod menu;
 mod mobs_view;
 mod player;
+mod recipes_view;
 mod render;
 mod screens;
 mod session;
@@ -100,6 +102,7 @@ fn main() {
     .init_resource::<menu::UiAction>()
     .init_resource::<menu::CreateForm>()
     .init_resource::<hud::ShowDebug>()
+    .init_resource::<recipes_view::RecipeBrowser>()
     .add_message::<RemeshRequest>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
@@ -126,10 +129,14 @@ fn main() {
         (
             menu::on_enter_game,
             hud::spawn_hud,
+            look_view::spawn_look,
             weather_view::spawn_weather.run_if(not(resource_exists::<weather_view::WeatherAssets>)),
         ),
     )
-    .add_systems(OnExit(AppState::InGame), hud::despawn_hud)
+    .add_systems(
+        OnExit(AppState::InGame),
+        (hud::despawn_hud, look_view::despawn_look),
+    )
     .add_systems(OnEnter(AppState::Paused), menu::on_enter_pause)
     // Simulación (solo jugando)
     .add_systems(
@@ -197,6 +204,18 @@ fn main() {
     )
     .add_systems(
         Update,
+        (
+            recipes_view::type_into_search,
+            recipes_view::build_recipes,
+            look_view::update_look,
+        )
+            .chain()
+            .after(screens::refresh_screen)
+            .before(player::place_camera)
+            .run_if(in_state(AppState::InGame)),
+    )
+    .add_systems(
+        Update,
         session::toggle_pause
             .after(screens::open_screens)
             .run_if(|s: Res<State<AppState>>| {
@@ -225,7 +244,7 @@ fn main() {
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)
-            .add_systems(Update, (shot_setup, smoke_test));
+            .add_systems(Update, (shot_setup, shot_recipe, smoke_test));
     }
     app.run();
 }
@@ -396,5 +415,17 @@ fn smoke_test(
         } else {
             AppExit::error()
         });
+    }
+}
+
+/// Depuración: `--shot-receta <clave>` abre la columna de recetas en ese objeto.
+use survivalforest_core::item::item_by_key;
+fn shot_recipe(mut rb: ResMut<recipes_view::RecipeBrowser>, mut done: Local<bool>) {
+    if *done {
+        return;
+    }
+    *done = true;
+    if let Some(id) = arg_after("--shot-receta").and_then(|k| item_by_key(&k)) {
+        rb.open(id);
     }
 }
