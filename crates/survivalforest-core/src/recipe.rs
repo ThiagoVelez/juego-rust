@@ -62,8 +62,14 @@ struct RecipesRon {
 fn data() -> &'static RecipesRon {
     static D: OnceLock<RecipesRon> = OnceLock::new();
     D.get_or_init(|| {
-        ron::from_str(include_str!("../data/recipes.ron"))
-            .unwrap_or_else(|e| panic!("data/recipes.ron: {e}"))
+        crate::modding::mark_built();
+        let mut d: RecipesRon = ron::from_str(include_str!("../data/recipes.ron"))
+            .unwrap_or_else(|e| panic!("data/recipes.ron: {e}"));
+        for m in crate::modding::active_mods() {
+            d.crafting.extend(m.crafting.iter().cloned());
+            d.smelting.extend(m.smelting.iter().cloned());
+        }
+        d
     })
 }
 

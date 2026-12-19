@@ -69,19 +69,20 @@ pub struct ItemDef {
     pub fuel_smelts: Option<f32>,
 }
 
-#[derive(Deserialize)]
-struct ItemRon {
-    key: String,
+/// Un objeto tal como se escribe en `items.ron` (del juego o de un mod).
+#[derive(Clone, Debug, Deserialize)]
+pub struct ItemRon {
+    pub key: String,
     #[serde(default)]
-    name_es: Option<String>,
+    pub name_es: Option<String>,
     #[serde(default)]
-    stack: Option<u16>,
+    pub stack: Option<u16>,
     #[serde(default)]
-    tool: Option<Tool>,
+    pub tool: Option<Tool>,
     #[serde(default)]
-    food: Option<Food>,
+    pub food: Option<Food>,
     #[serde(default)]
-    fuel: Option<f32>,
+    pub fuel: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -128,11 +129,29 @@ fn carriable(b: &block::BlockDef) -> bool {
     b.breakable && b.id != block::FURNACE_LIT
 }
 
+fn core_extras() -> Vec<ItemRon> {
+    ron::from_str(include_str!("../data/items.ron"))
+        .unwrap_or_else(|e| panic!("data/items.ron: {e}"))
+}
+
+/// Claves de los objetos del juego (sin mods), sin armar el registro.
+pub fn core_item_keys() -> std::collections::HashSet<String> {
+    block::blocks()
+        .iter()
+        .filter(|b| carriable(b))
+        .map(|b| b.key.to_string())
+        .chain(core_extras().into_iter().map(|e| e.key))
+        .collect()
+}
+
 fn registry() -> &'static Registry {
     static R: OnceLock<Registry> = OnceLock::new();
     R.get_or_init(|| {
-        let extra: Vec<ItemRon> = ron::from_str(include_str!("../data/items.ron"))
-            .unwrap_or_else(|e| panic!("data/items.ron: {e}"));
+        crate::modding::mark_built();
+        let mut extra = core_extras();
+        for m in crate::modding::active_mods() {
+            extra.extend(m.items.iter().cloned());
+        }
         let mut items: Vec<ItemDef> = Vec::new();
         for b in block::blocks().iter().filter(|b| carriable(b)) {
             items.push(ItemDef {

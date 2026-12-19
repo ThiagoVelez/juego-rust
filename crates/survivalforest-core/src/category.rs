@@ -54,8 +54,14 @@ impl ItemCategory {
 fn overrides() -> &'static HashMap<String, ItemCategory> {
     static O: OnceLock<HashMap<String, ItemCategory>> = OnceLock::new();
     O.get_or_init(|| {
-        ron::from_str(include_str!("../data/categories.ron"))
-            .unwrap_or_else(|e| panic!("data/categories.ron: {e}"))
+        crate::modding::mark_built();
+        let mut o: HashMap<String, ItemCategory> =
+            ron::from_str(include_str!("../data/categories.ron"))
+                .unwrap_or_else(|e| panic!("data/categories.ron: {e}"));
+        for m in crate::modding::active_mods() {
+            o.extend(m.categories.iter().map(|(k, v)| (k.clone(), *v)));
+        }
+        o
     })
 }
 

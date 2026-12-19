@@ -1,0 +1,5 @@
+// Pestaña de la lista creativa de los objetos del mod (si no se dice, se elige sola).
+// Valores: Construction, Nature, Utility, Tools, Food, Materials.
+{
+    "ejemplo:masa": Materials,
+}

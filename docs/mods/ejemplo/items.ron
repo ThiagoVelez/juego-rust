@@ -1,0 +1,8 @@
+// Objetos del mod, con el mismo formato que los del juego.
+// Las claves llevan el prefijo del mod: "ejemplo:...".
+[
+    (key: "ejemplo:patacon", name_es: "Patacón", food: Some((hunger: 8, saturation: 6.0, eat_secs: 1.2))),
+    (key: "ejemplo:arepa", name_es: "Arepa", food: Some((hunger: 6, saturation: 5.0, eat_secs: 1.2))),
+    (key: "ejemplo:masa", name_es: "Masa de plátano"),
+    (key: "ejemplo:machete_oro", name_es: "Machete de oro", stack: Some(1), tool: Some((class: Machete, tier: 3, durability: 90, speed: 9.0, repair_base: 3, attack: 6.0))),
+]
