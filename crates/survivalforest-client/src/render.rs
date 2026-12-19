@@ -137,9 +137,11 @@ fn load_pack_png(path: &std::path::Path) -> Option<Vec<u8>> {
 pub const HORIZON: Color = Color::srgb(0.843, 0.929, 0.965);
 
 /// Niebla según la distancia de visión: empieza al 55 % y cubre el borde de lo cargado.
-pub fn fog_range(view_distance: u32) -> (f32, f32) {
+/// Distancias de la niebla. `fog` (0..1) la acerca: lluvia o niebla de montaña.
+pub fn fog_range(view_distance: u32, fog: f32) -> (f32, f32) {
     let far = (view_distance as f32 * 16.0 - 10.0).max(24.0);
-    (far * 0.55, far)
+    let far = (far * (1.0 - 0.82 * fog.clamp(0.0, 1.0))).max(14.0);
+    (far * (0.55 - 0.45 * fog.clamp(0.0, 1.0)), far)
 }
 
 pub fn setup_materials(
@@ -148,7 +150,7 @@ pub fn setup_materials(
     mut mats: ResMut<Assets<BlockMaterial>>,
     vd: Res<crate::streaming::ViewDistance>,
 ) {
-    let (near, far) = fog_range(vd.0);
+    let (near, far) = fog_range(vd.0, 0.0);
     let tiles = images.add(tiles_image());
     let p = |mode| BlockParams {
         fog_color: LinearRgba::from(HORIZON).to_vec4(),
