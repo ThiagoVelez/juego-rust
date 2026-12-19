@@ -1,8 +1,10 @@
 //! Multijugador por LAN: protocolo, tramas, anuncio por UDP y conexiones.
 //! No depende de Bevy: el juego vacía los canales en cada tick.
 
+pub mod client;
 pub mod discovery;
 pub mod frame;
+pub mod host;
 pub mod proto;
 
 /// Versión del protocolo (sube con cualquier cambio de los mensajes).
