@@ -157,6 +157,40 @@ fn ingot(a: &str, b: &str) -> Tile {
     c.tile()
 }
 
+/// Trozo de carne: filete con borde de grasa (crudo rosado, asado dorado).
+fn meat(a: &str, b: &str, fat: &str, seed: u32) -> Tile {
+    let mut c = Canvas::new();
+    c.fill(hex(fat), shade(hex(fat), 1.1), seed, |x, y| {
+        ((x - 16.0) / 12.0).powi(2) + ((y - 16.0) / 9.5).powi(2) < 1.0
+    });
+    c.fill(hex(a), hex(b), seed + 1, |x, y| {
+        ((x - 16.5) / 10.0).powi(2) + ((y - 16.5) / 7.5).powi(2) + fbm(x, y, seed) * 0.15 < 1.0
+    });
+    c.tile()
+}
+
+/// Muslo de pollo: carne redonda y hueso.
+fn drumstick(a: &str, b: &str, seed: u32) -> Tile {
+    let mut c = Canvas::new();
+    c.line(
+        9.0,
+        24.0,
+        15.0,
+        18.0,
+        3.0,
+        hex("#e8e0cc"),
+        hex("#ffffff"),
+        3,
+    );
+    c.fill(hex("#e8e0cc"), hex("#ffffff"), 4, |x, y| {
+        (x - 8.0).powi(2) + (y - 25.0).powi(2) < 6.0
+    });
+    c.fill(hex(a), hex(b), seed, |x, y| {
+        ((x - 19.0) / 8.0).powi(2) + ((y - 13.0) / 7.0).powi(2) < 1.0
+    });
+    c.tile()
+}
+
 fn platano(a: &str, b: &str) -> Tile {
     let mut c = Canvas::new();
     c.fill(hex(a), hex(b), 31, |x, y| {
@@ -259,6 +293,82 @@ pub fn item_icon(key: &str) -> Option<Tile> {
                 });
             }
             c.line(16.0, 3.0, 16.0, 8.0, 2.0, hex("#3c8f45"), hex("#6fb84a"), 6);
+            c.tile()
+        }
+        "beef_raw" => meat("#b8323a", "#e0606a", "#f2e2d2", 51),
+        "beef_cooked" => meat("#6a3418", "#a8622e", "#d9b27a", 52),
+        "goat_raw" => meat("#a8404a", "#d8707a", "#efe0d0", 53),
+        "goat_cooked" => meat("#5e3016", "#9a5a2a", "#cfa66e", 54),
+        "chicken_raw" => drumstick("#e8a09a", "#f6c8c0", 55),
+        "chicken_cooked" => drumstick("#a8601e", "#e09a4a", 56),
+        "leather" => {
+            let mut c = Canvas::new();
+            c.fill(hex("#7a4a26"), hex("#a8683a"), 57, |x, y| {
+                (x - 16.0).abs() + (y - 16.0).abs() * 1.2 + fbm(x, y, 57) * 4.0 < 13.0
+            });
+            c.tile()
+        }
+        "feather" => {
+            let mut c = Canvas::new();
+            c.fill(hex("#2f8fd0"), hex("#e84a3a"), 58, |x, y| {
+                let t = (x + y - 18.0) / 20.0;
+                let d = (x - y).abs() / 1.4;
+                (0.0..1.0).contains(&t) && d < 5.0 * (1.0 - (t - 0.5).abs() * 1.6)
+            });
+            c.line(7.0, 27.0, 25.0, 9.0, 1.2, hex("#f4e9c8"), hex("#ffffff"), 7);
+            c.tile()
+        }
+        "honey" => {
+            let mut c = Canvas::new();
+            c.fill(hex("#c9cfd6"), hex("#eef2f6"), 59, |x, y| {
+                (9.0..23.0).contains(&x) && (8.0..27.0).contains(&y)
+            });
+            c.fill(hex("#d98a12"), hex("#ffc23a"), 60, |x, y| {
+                (10.0..22.0).contains(&x) && (13.0..26.0).contains(&y)
+            });
+            c.tile()
+        }
+        "spider_silk" => {
+            let mut c = Canvas::new();
+            for k in 0..4 {
+                let o = k as f32 * 4.0;
+                c.line(
+                    6.0,
+                    8.0 + o,
+                    26.0,
+                    12.0 + o,
+                    1.0,
+                    hex("#d8d8e0"),
+                    hex("#ffffff"),
+                    8,
+                );
+            }
+            c.tile()
+        }
+        "ghost_mist" => lump("#9fb8c8", "#e6f2f8", None, 61),
+        "wendigo_antler" => {
+            let mut c = Canvas::new();
+            let (d, l) = (hex("#cbbfa6"), hex("#efe6d2"));
+            c.line(10.0, 28.0, 16.0, 6.0, 3.0, d, l, 9);
+            c.line(14.0, 14.0, 24.0, 8.0, 2.5, d, l, 10);
+            c.line(15.0, 9.0, 7.0, 5.0, 2.0, d, l, 11);
+            c.tile()
+        }
+        "espanto_straw" => {
+            let mut c = Canvas::new();
+            for k in 0..6 {
+                let x = 9.0 + k as f32 * 3.0;
+                c.line(
+                    x,
+                    27.0,
+                    x + 4.0,
+                    6.0,
+                    1.3,
+                    hex("#b8962e"),
+                    hex("#e8cf6a"),
+                    12,
+                );
+            }
             c.tile()
         }
         _ => return None,

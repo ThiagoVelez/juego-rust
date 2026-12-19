@@ -39,6 +39,13 @@ pub struct Tool {
     pub durability: u16,
     pub speed: f32,
     pub repair_base: u8,
+    /// Daño al golpear una criatura.
+    #[serde(default = "one")]
+    pub attack: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +99,8 @@ struct RulesRon {
     min_tier: u8,
     needs_tool_to_drop: bool,
     drops: Option<Vec<Drop>>,
+    #[serde(default)]
+    flammable: bool,
 }
 
 /// Reglas de un bloque al romperlo.
@@ -103,6 +112,8 @@ pub struct BlockRules {
     pub needs_tool_to_drop: bool,
     /// Qué suelta (ya resuelto: «el propio bloque» aparece con su clave).
     pub drops: Vec<Drop>,
+    /// ¿Arde y propaga el fuego?
+    pub flammable: bool,
 }
 
 struct Registry {
@@ -185,6 +196,7 @@ fn registry() -> &'static Registry {
                         min_tier: r.min_tier,
                         needs_tool_to_drop: r.needs_tool_to_drop,
                         drops: r.drops.clone().unwrap_or_else(own),
+                        flammable: r.flammable,
                     },
                     None => BlockRules {
                         hardness: 1.0,
@@ -192,6 +204,7 @@ fn registry() -> &'static Registry {
                         min_tier: 0,
                         needs_tool_to_drop: false,
                         drops: own(),
+                        flammable: false,
                     },
                 }
             })
@@ -224,6 +237,13 @@ pub fn item_for_block(b: BlockId) -> Option<ItemId> {
 pub fn block_rules(b: BlockId) -> &'static BlockRules {
     let r = &registry().rules;
     r.get(b.0 as usize).unwrap_or(&r[0])
+}
+
+/// Daño al golpear con lo que se lleva en la mano (sin nada o sin arma: 1).
+pub fn attack_damage(held: Option<ItemId>) -> f32 {
+    held.and_then(|i| item(i).tool.as_ref())
+        .map(|t| t.attack)
+        .unwrap_or(1.0)
 }
 
 impl ItemId {
@@ -330,5 +350,57 @@ mod tests {
         assert_eq!(text, "\"coal\"");
         assert_eq!(ron::from_str::<ItemId>(&text).unwrap(), id);
         assert!(ron::from_str::<ItemId>("\"nada\"").is_err());
+    }
+
+    #[test]
+    fn attack_damage_by_tool() {
+        assert_eq!(attack_damage(None), 1.0);
+        assert_eq!(attack_damage(item_by_key("machete_wood")), 4.0);
+        assert_eq!(attack_damage(item_by_key("machete_iron")), 7.0);
+        assert_eq!(attack_damage(item_by_key("pick_stone")), 3.0);
+        assert_eq!(attack_damage(item_by_key("axe_iron")), 4.0);
+        assert_eq!(attack_damage(item_by_key("planks")), 1.0);
+    }
+
+    #[test]
+    fn flammable_blocks() {
+        assert!(block_rules(block::LOG).flammable);
+        assert!(block_rules(block::LEAVES).flammable);
+        assert!(block_rules(block::PLANKS).flammable);
+        assert!(!block_rules(STONE).flammable);
+        assert!(!block_rules(block::FIRE).flammable);
+    }
+
+    #[test]
+    fn new_items_exist_and_honey_is_food() {
+        for k in [
+            "leather",
+            "feather",
+            "honey",
+            "beef_raw",
+            "beef_cooked",
+            "chicken_raw",
+            "chicken_cooked",
+            "goat_raw",
+            "goat_cooked",
+            "spider_silk",
+            "ghost_mist",
+            "wendigo_antler",
+            "espanto_straw",
+            "beehive",
+        ] {
+            assert!(item_by_key(k).is_some(), "falta {k}");
+        }
+        assert_eq!(item(key("honey")).food.as_ref().unwrap().hunger, 4);
+        assert_eq!(item(key("beef_cooked")).food.as_ref().unwrap().hunger, 8);
+        assert_eq!(item(key("beef_raw")).food.as_ref().unwrap().hunger, 2);
+        assert!(item_for_block(block::FIRE).is_none());
+    }
+
+    #[test]
+    fn beehive_drops_honey() {
+        let r = block_rules(block::BEEHIVE);
+        assert_eq!(r.drops[0].item, "honey");
+        assert!(r.flammable);
     }
 }

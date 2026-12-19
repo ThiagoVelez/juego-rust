@@ -226,4 +226,20 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn raw_meat_smelts_to_cooked() {
+        for (raw, cooked) in [
+            ("beef_raw", "beef_cooked"),
+            ("chicken_raw", "chicken_cooked"),
+            ("goat_raw", "goat_cooked"),
+        ] {
+            assert!(
+                smelt_recipes()
+                    .iter()
+                    .any(|r| r.input == raw && r.output == cooked),
+                "{raw}"
+            );
+        }
+    }
 }

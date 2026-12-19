@@ -32,6 +32,26 @@ pub struct Tuning {
     pub merge_radius: f32,
     /// Multiplicador del tiempo de rotura de una mena sin el pico necesario.
     pub reach_hand_break_mult: f32,
+    // Etapa 3: criaturas, fuego y clima
+    pub mob_cap_passive: usize,
+    pub mob_cap_hostile: usize,
+    pub mob_spawn_min: f64,
+    pub mob_spawn_max: f64,
+    pub mob_despawn: f64,
+    pub hit_cooldown: f32,
+    pub knockback: f64,
+    pub mob_invuln: f32,
+    pub fire_damage_per_sec: f32,
+    pub fire_spread_chance: f32,
+    pub fire_burnout_secs: [f32; 2],
+    pub rain_extinguish_secs: f32,
+    pub weather_clear_secs: [f32; 2],
+    pub weather_rain_secs: [f32; 2],
+    pub storm_chance: f32,
+    pub lightning_every_secs: [f32; 2],
+    pub lightning_damage: f32,
+    pub breed_cooldown: f32,
+    pub grow_secs: f32,
 }
 
 impl Tuning {
