@@ -41,3 +41,16 @@ pub fn apply(m: &mut TestWorld, edits: &[(BlockPos, BlockId)]) {
         put(m, p.x, p.y, p.z, *b);
     }
 }
+
+/// Llena la capa `y` de todos los chunks con `b` (más rápido que `put` uno a uno).
+pub fn layer(m: &mut TestWorld, y: i32, b: BlockId) {
+    for c in m.values_mut() {
+        let (cx, cz) = (c.pos.x, c.pos.z);
+        for x in 0..16 {
+            for z in 0..16 {
+                c.set(BlockPos::new(cx * 16 + x, y, cz * 16 + z).local(), b);
+            }
+        }
+        c.rebuild_heightmap();
+    }
+}

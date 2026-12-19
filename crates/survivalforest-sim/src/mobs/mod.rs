@@ -4,6 +4,7 @@
 pub mod ai;
 pub mod body;
 pub mod path;
+pub mod spawn;
 
 use crate::fire::Fires;
 use crate::inventory::ItemStack;
@@ -169,6 +170,9 @@ pub struct Mobs {
     pub list: Vec<Mob>,
     next_id: MobId,
     rng: SimRng,
+    /// Segundos desde la última ronda de aparición.
+    #[serde(default)]
+    spawn_t: f32,
 }
 
 impl Mobs {
@@ -177,6 +181,7 @@ impl Mobs {
             list: Vec::new(),
             next_id: 1,
             rng: SimRng::new(seed ^ 0x0B5E_55ED),
+            spawn_t: 0.0,
         }
     }
 
@@ -227,6 +232,12 @@ impl Mobs {
     pub fn tick<W: ChunkAccess>(&mut self, c: &TickCtx<W>) -> Vec<MobEvent> {
         let mut events = Vec::new();
         let dt = c.dt;
+        self.spawn_t += dt;
+        if self.spawn_t >= 1.0 {
+            self.spawn_t = 0.0;
+            self.spawn_tick(c);
+            self.despawn_far(c.players);
+        }
         for i in 0..self.list.len() {
             let loaded =
                 c.w.column(body::block_of(self.list[i].pos).chunk())
@@ -234,7 +245,7 @@ impl Mobs {
             if !loaded {
                 continue;
             }
-            if self.fades(i, c.night) {
+            if self.fades(i, c.night, c.sky) {
                 let m = &mut self.list[i];
                 m.dying = 1.0;
                 events.push(MobEvent::Died {
@@ -267,12 +278,13 @@ impl Mobs {
         events
     }
 
-    /// Las criaturas voladoras hostiles (fantasmas) se desvanecen de día.
-    fn fades(&self, i: usize, night: f32) -> bool {
+    /// Las criaturas voladoras hostiles (fantasmas) se desvanecen de día, salvo en tormenta.
+    fn fades(&self, i: usize, night: f32, sky: Sky) -> bool {
         let d = self.list[i].def();
         d.category == survivalforest_core::mob::Category::Hostile
             && d.movement == survivalforest_core::mob::Movement::Fly
             && night < 0.25
+            && sky != Sky::Storm
     }
 
     /// Deambular: a ratos quieta, a ratos caminando hacia un rumbo al azar.
@@ -297,5 +309,7 @@ impl Mobs {
 
 #[cfg(test)]
 mod ai_tests;
+#[cfg(test)]
+mod spawn_tests;
 #[cfg(test)]
 mod tests;
