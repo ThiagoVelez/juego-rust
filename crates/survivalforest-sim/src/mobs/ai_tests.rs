@@ -70,7 +70,7 @@ fn passive_flees_after_hit() {
     let p = player(0.5, GameMode::Survival, None);
     let id = m.spawn(k("paramo_cow"), DVec3::new(1.5, 61.0, 0.5), false);
     m.scare(id, p.feet);
-    run(&mut m, &w, &[p.clone()], 0.0, 4.0);
+    run(&mut m, &w, std::slice::from_ref(&p), 0.0, 4.0);
     assert!(hdist(m.get(id).unwrap().pos, p.feet) >= 6.0);
 }
 
@@ -80,7 +80,7 @@ fn cow_follows_player_holding_food() {
     let mut m = Mobs::new(2);
     let p = player(0.5, GameMode::Survival, Some("guayaba"));
     let id = m.spawn(k("paramo_cow"), DVec3::new(9.5, 61.0, 0.5), false);
-    run(&mut m, &w, &[p.clone()], 0.0, 12.0);
+    run(&mut m, &w, std::slice::from_ref(&p), 0.0, 12.0);
     assert!(hdist(m.get(id).unwrap().pos, p.feet) <= 3.5);
     assert_eq!(m.get(id).unwrap().state, MobState::Follow);
 }
@@ -171,7 +171,7 @@ fn bear_neutral_until_hit() {
     let mut m = Mobs::new(7);
     let p = player(0.5, GameMode::Survival, None);
     let id = m.spawn(k("spectacled_bear"), DVec3::new(2.5, 61.0, 0.5), false);
-    assert!(attacks(&run(&mut m, &w, &[p.clone()], 1.0, 10.0)).is_empty());
+    assert!(attacks(&run(&mut m, &w, std::slice::from_ref(&p), 1.0, 10.0)).is_empty());
     let at = m.get(id).unwrap().pos;
     m.anger_group(at, k("spectacled_bear"), 1, 2.0);
     assert!(!attacks(&run(&mut m, &w, &[p], 1.0, 10.0)).is_empty());
