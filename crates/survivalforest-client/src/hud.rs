@@ -130,6 +130,7 @@ pub fn spawn_hud(mut commands: Commands, hud: Res<HudIcons>, mode: Res<Mode>) {
             },
         ))
         .with_children(|r| {
+            crate::compass::spawn(r);
             // Punto de mira
             r.spawn(Node {
                 position_type: PositionType::Absolute,

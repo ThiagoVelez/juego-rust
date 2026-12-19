@@ -29,6 +29,9 @@ pub struct Settings {
     /// Carpetas de mods desactivadas (se aplica al reiniciar).
     #[serde(default)]
     pub disabled_mods: Vec<String>,
+    /// Brújula arriba en el centro.
+    #[serde(default = "yes")]
+    pub compass: bool,
 }
 
 fn default_effects() -> u8 {
@@ -79,6 +82,7 @@ impl Default for Settings {
             texture_pack: None,
             effects: default_effects(),
             disabled_mods: vec![],
+            compass: true,
         }
     }
 }
@@ -166,6 +170,7 @@ mod tests {
             texture_pack: None,
             effects: 7,
             disabled_mods: vec![],
+            compass: true,
         }
         .clamped();
         assert_eq!(s.effects, 2);
@@ -187,6 +192,7 @@ mod tests {
                 .unwrap();
         assert_eq!(s.volume, 0.8);
         assert!(s.info_panel, "los ajustes viejos traen el panel encendido");
+        assert!(s.compass, "los ajustes viejos traen la brújula encendida");
         assert!(s.player_name.starts_with("Jugador") && s.player_name.chars().count() == 10);
         assert_eq!(
             s.texture_pack, None,

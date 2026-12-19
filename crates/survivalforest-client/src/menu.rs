@@ -102,6 +102,7 @@ pub enum Action {
     Fov(i32),
     Volume(i32),
     InfoPanel,
+    Compass,
     Sensitivity(i32),
     TexturePack(i32),
     OpenMods,
@@ -493,6 +494,11 @@ pub fn rebuild_menu(
                         ),
                         Action::InfoPanel,
                         Action::InfoPanel,
+                    ));
+                    c.spawn(row(
+                        format!("Brújula: {}", if s.compass { "Sí" } else { "No" }),
+                        Action::Compass,
+                        Action::Compass,
                     ));
                     c.spawn(row(
                         format!("Sensibilidad del ratón: {:.1}", s.sensitivity),
@@ -972,6 +978,10 @@ pub fn handle_actions(
         }
         Action::InfoPanel => {
             settings.info_panel = !settings.info_panel;
+            settings.save();
+        }
+        Action::Compass => {
+            settings.compass = !settings.compass;
             settings.save();
         }
         Action::Effects(d) => {

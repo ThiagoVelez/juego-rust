@@ -8,6 +8,7 @@
 )]
 
 mod audio;
+mod compass;
 mod drops_view;
 mod effects;
 mod hud;
@@ -257,6 +258,7 @@ fn main() {
             mobs_view::sync_mobs,
             weather_view::update_weather,
             hud::update_hud,
+            compass::update,
             screens::open_screens,
             screens::build_screen,
             screens::slot_clicks,

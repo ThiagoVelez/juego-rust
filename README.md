@@ -8,6 +8,7 @@ Juego de supervivencia y construcción en un mundo de bloques, enorme y procedur
 
 - **Paquetes de texturas**: carpetas dentro de `texturepacks/` (junto a las partidas; la ruta aparece en Ajustes). Cada una puede traer `blocks/<textura>.png`, `items/<clave>.png` y un `pack.ron` con `(name: "...", description: "...")`. PNG de 32×32 o 16×16. Lo que falte usa la textura original. Se elige en Ajustes › Texturas y se aplica al momento. El `LEEME.txt` de la carpeta lista los nombres.
 - **Efectos gráficos** en Ajustes: Apagados, Suaves (hojas y plantas que se mecen, agua que ondula) o Completos (además, brillo del sol en el agua y colores algo más vivos).
+- **Brújula** arriba en el centro: puntos cardinales (N, NE, E, SE, S, SO, O, NO), marcas cada 15° y el rumbo en grados. Se apaga en Ajustes › Brújula.
 - **Mods de datos** en `mods/` (junto a las partidas): objetos nuevos (herramientas, comida, materiales), recetas de mesa y horno, pestañas e iconos. No ejecutan código. Ejemplo completo en [`docs/mods/ejemplo`](docs/mods/ejemplo). Se activan y desactivan en el menú principal › Mods (al reiniciar). Un mundo guarda sus mods y no se abre si falta alguno; en LAN todos deben tener los mismos.
 - **Lista creativa por pestañas**: Construcción, Naturaleza, Útiles, Herramientas, Comida y Materiales, con páginas si no caben. La lista de recetas sale en el mismo orden.
 - Fondo del menú con un recorrido por los biomas y sus criaturas, y luz del sol para las criaturas (0.4.1).
