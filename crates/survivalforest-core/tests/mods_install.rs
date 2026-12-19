@@ -22,7 +22,10 @@ fn example_mod_joins_the_registries_after_the_game() {
     assert!(install(ok));
     let core = core_item_keys().len();
     let patacon = item_by_key("ejemplo:patacon").expect("objeto del mod");
-    assert!(patacon.0 as usize >= core, "los del mod van después del juego");
+    assert!(
+        patacon.0 as usize >= core,
+        "los del mod van después del juego"
+    );
     assert_eq!(items().len(), core + 4);
     assert_eq!(item(patacon).name_es, "Patacón");
     assert_eq!(category(patacon), ItemCategory::Food);

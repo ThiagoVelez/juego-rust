@@ -18,6 +18,8 @@ pub struct Hello {
     pub protocol: u16,
     pub game_version: String,
     pub name: String,
+    /// Mods activos («id@versión», ordenados): deben ser los mismos que los del anfitrión.
+    pub mods: Vec<String>,
 }
 
 /// Estado guardado de un jugador: posición y su supervivencia (bytes del juego).
@@ -48,6 +50,8 @@ pub struct Welcome {
 pub enum RejectReason {
     Full,
     NameTaken(String),
+    /// Mods del anfitrión (los del jugador no coinciden).
+    Mods(Vec<String>),
     Version(String),
     Bad,
 }
@@ -59,6 +63,10 @@ impl RejectReason {
             RejectReason::Full => format!("La partida está llena ({0}/{0})", crate::MAX_PLAYERS),
             RejectReason::NameTaken(n) => format!("Ya hay un jugador llamado {n}"),
             RejectReason::Version(v) => format!("Versión distinta: el anfitrión tiene la {v}"),
+            RejectReason::Mods(m) if m.is_empty() => {
+                "El anfitrión juega sin mods: desactiva los tuyos".to_string()
+            }
+            RejectReason::Mods(m) => format!("El anfitrión usa estos mods: {}", m.join(", ")),
             RejectReason::Bad => "No se pudo conectar".to_string(),
         }
     }

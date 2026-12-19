@@ -278,6 +278,7 @@ pub fn enter_remote(
             mode,
             time_ticks: w.time_ticks,
             created: String::new(),
+            mods: survivalforest_core::modding::fingerprint(),
         },
         dir,
         edits: Vec::new(),
@@ -349,7 +350,11 @@ pub fn save_world(
             }
         }
     }
-    if let Err(e) = save_meta(&world.dir, &world.meta) {
+    let meta = survivalforest_world::WorldMeta {
+        mods: survivalforest_core::modding::fingerprint(),
+        ..world.meta.clone()
+    };
+    if let Err(e) = save_meta(&world.dir, &meta) {
         warn!("No se pudo guardar el mundo: {e}");
     }
     if let Some((p, wp)) = player {

@@ -127,6 +127,7 @@ impl TestHost {
                 protocol: PROTOCOL,
                 game_version: "0.4.0".into(),
                 name: name.into(),
+                mods: vec![],
             },
             Duration::from_secs(5),
         )

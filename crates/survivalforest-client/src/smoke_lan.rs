@@ -39,6 +39,7 @@ fn run(port: u16, fake: FakeClient) {
         protocol: PROTOCOL,
         game_version: GAME_VERSION.into(),
         name: FAKE_NAME.into(),
+        mods: survivalforest_core::modding::fingerprint(),
     };
     let Ok((client, w)) = Client::connect(addr, hello, Duration::from_secs(10)) else {
         warn!("Prueba LAN: el cliente falso no pudo entrar");

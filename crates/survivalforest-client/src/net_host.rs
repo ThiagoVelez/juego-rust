@@ -271,12 +271,15 @@ pub fn lan_requests(
         if net.host().is_some() {
             return;
         }
-        let info = HostInfo::lan(
-            &world.meta.name,
-            &settings.player_name,
-            mode_to_u8(mode.0),
-            GAME_VERSION,
-        );
+        let info = HostInfo {
+            mods: survivalforest_core::modding::fingerprint(),
+            ..HostInfo::lan(
+                &world.meta.name,
+                &settings.player_name,
+                mode_to_u8(mode.0),
+                GAME_VERSION,
+            )
+        };
         match Host::open(info) {
             Ok(host) => {
                 notices.push(format!("Mundo abierto en la LAN (puerto {})", host.port()));

@@ -18,6 +18,7 @@ mod map_tiles;
 mod map_view;
 mod menu;
 mod mobs_view;
+mod mods;
 mod net_host;
 mod net_remote;
 mod net_wire;
@@ -74,6 +75,10 @@ fn main() {
         });
     let settings = Settings::load();
     texture_pack::ensure_readme(&texture_pack::packs_dir());
+    // Los mods se instalan antes de usar cualquier objeto o receta.
+    mods::ensure_readme(&mods::mods_dir());
+    let (mod_data, mod_list) = mods::scan(&mods::mods_dir(), &settings.disabled_mods);
+    survivalforest_core::modding::install(mod_data);
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -101,6 +106,7 @@ fn main() {
         settings.view_distance
     }))
     .insert_resource(settings)
+    .insert_resource(mod_list)
     .insert_resource(Time::<Fixed>::from_hz(20.0))
     .init_resource::<FloatingOrigin>()
     .init_resource::<players_view::OtherPlayers>()
@@ -501,7 +507,13 @@ fn shot_setup(
             st.death_pos = Some(bevy::math::DVec3::new(120.0, 71.0, -35.0));
             screens::GameScreen::Death
         }
-        "creativo" => screens::GameScreen::CreativeList,
+        "creativo" => {
+            // `--shot-tab <n>`: pestaña de la lista creativa (0..6).
+            if let Some(t) = arg_after("--shot-tab").and_then(|t| t.parse::<usize>().ok()) {
+                ss.select_tab(survivalforest_core::category::ItemCategory::ALL[t.min(5)]);
+            }
+            screens::GameScreen::CreativeList
+        }
         _ => screens::GameScreen::None,
     };
 }

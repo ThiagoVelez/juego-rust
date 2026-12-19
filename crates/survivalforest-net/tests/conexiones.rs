@@ -25,6 +25,7 @@ fn hello(name: &str) -> Hello {
         protocol: PROTOCOL,
         game_version: "0.4.0".into(),
         name: name.into(),
+        mods: vec![],
     }
 }
 
@@ -232,4 +233,26 @@ fn overlong_name_rejected() {
     );
     let ok = "Á".repeat(survivalforest_net::MAX_NAME);
     assert_eq!(check_hello(&i, &hello(&ok), &[], 1), Ok(()));
+}
+
+#[test]
+fn different_mods_rejected_with_host_list() {
+    use survivalforest_net::host::check_hello;
+    let i = HostInfo {
+        mods: vec!["ejemplo@1.0".into()],
+        ..info(5000)
+    };
+    let plain = hello("Ana");
+    assert_eq!(
+        check_hello(&i, &plain, &[], 1),
+        Err(RejectReason::Mods(vec!["ejemplo@1.0".into()]))
+    );
+    let same = Hello {
+        mods: vec!["ejemplo@1.0".into()],
+        ..hello("Ana")
+    };
+    assert_eq!(check_hello(&i, &same, &[], 1), Ok(()));
+    let msg = RejectReason::Mods(vec!["ejemplo@1.0".into()]).message();
+    assert!(msg.contains("ejemplo@1.0"), "{msg}");
+    assert!(RejectReason::Mods(vec![]).message().contains("sin mods"));
 }

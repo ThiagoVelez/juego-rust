@@ -26,6 +26,9 @@ pub struct Settings {
     /// Efectos gráficos: 0 Apagados, 1 Suaves, 2 Completos.
     #[serde(default = "default_effects")]
     pub effects: u8,
+    /// Carpetas de mods desactivadas (se aplica al reiniciar).
+    #[serde(default)]
+    pub disabled_mods: Vec<String>,
 }
 
 fn default_effects() -> u8 {
@@ -75,6 +78,7 @@ impl Default for Settings {
             player_name: default_name(),
             texture_pack: None,
             effects: default_effects(),
+            disabled_mods: vec![],
         }
     }
 }
@@ -161,6 +165,7 @@ mod tests {
             player_name: "  ".into(),
             texture_pack: None,
             effects: 7,
+            disabled_mods: vec![],
         }
         .clamped();
         assert_eq!(s.effects, 2);

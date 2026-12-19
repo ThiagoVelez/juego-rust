@@ -193,6 +193,7 @@ impl LanBrowser {
                 protocol: PROTOCOL,
                 game_version: GAME_VERSION.to_string(),
                 name,
+                mods: survivalforest_core::modding::fingerprint(),
             };
             let _ = tx.send(Client::connect(addr, hello, Duration::from_secs(10)));
         });

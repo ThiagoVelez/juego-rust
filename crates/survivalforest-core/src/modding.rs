@@ -107,9 +107,7 @@ pub fn parse_mod(f: &ModFiles) -> Result<ModData, String> {
     };
     for k in categories.keys() {
         if !seen.contains(k.as_str()) {
-            return Err(format!(
-                "categories.ron: «{k}» no es un objeto de este mod"
-            ));
+            return Err(format!("categories.ron: «{k}» no es un objeto de este mod"));
         }
     }
     Ok(ModData {
@@ -143,12 +141,18 @@ pub fn check_mods(mods: Vec<ModData>) -> Vec<(ModManifest, Result<ModData, Strin
                     if !known(k) {
                         return (
                             man,
-                            Err(format!("recipes.ron: la receta «{}» usa «{k}», que no existe", r.id)),
+                            Err(format!(
+                                "recipes.ron: la receta «{}» usa «{k}», que no existe",
+                                r.id
+                            )),
                         );
                     }
                 }
                 if r.output.1 == 0 {
-                    return (man, Err(format!("recipes.ron: la receta «{}» da 0 objetos", r.id)));
+                    return (
+                        man,
+                        Err(format!("recipes.ron: la receta «{}» da 0 objetos", r.id)),
+                    );
                 }
             }
             for s in &m.smelting {
@@ -156,7 +160,10 @@ pub fn check_mods(mods: Vec<ModData>) -> Vec<(ModManifest, Result<ModData, Strin
                     if !known(k) {
                         return (
                             man,
-                            Err(format!("recipes.ron: la fundición de «{}» usa «{k}», que no existe", s.input)),
+                            Err(format!(
+                                "recipes.ron: la fundición de «{}» usa «{k}», que no existe",
+                                s.input
+                            )),
                         );
                     }
                 }
@@ -198,7 +205,22 @@ pub fn fingerprint() -> Vec<String> {
 
 /// Mods que pide un mundo o un anfitrión y que aquí faltan (o tienen otra versión).
 pub fn missing(wanted: &[String], have: &[String]) -> Vec<String> {
-    wanted.iter().filter(|w| !have.contains(w)).cloned().collect()
+    wanted
+        .iter()
+        .filter(|w| !have.contains(w))
+        .cloned()
+        .collect()
+}
+
+/// Ids de los mods que pide un mundo y que aquí no están activos (la versión no importa).
+pub fn missing_ids(wanted: &[String], have: &[String]) -> Vec<String> {
+    let id = |t: &String| t.split('@').next().unwrap_or("").to_string();
+    let have: Vec<String> = have.iter().map(id).collect();
+    wanted
+        .iter()
+        .map(id)
+        .filter(|w| !have.contains(w))
+        .collect()
 }
 
 #[cfg(test)]
@@ -249,13 +271,22 @@ mod tests {
         assert!(e.contains("bueno:"), "explica el prefijo: {e}");
         let e = tiny("bueno", r#"[(key: "otro:espada", name_es: "Espada")]"#).unwrap_err();
         assert!(e.contains("bueno:"));
-        let e = tiny("bueno", r#"[(key: "bueno:a", name_es: "A"), (key: "bueno:a", name_es: "B")]"#)
-            .unwrap_err();
+        let e = tiny(
+            "bueno",
+            r#"[(key: "bueno:a", name_es: "A"), (key: "bueno:a", name_es: "B")]"#,
+        )
+        .unwrap_err();
         assert!(e.contains("repetid"), "{e}");
         assert!(tiny("bueno", r#"[(key: "bueno:sin_nombre")]"#).is_err());
         let e = tiny("bueno", "[ esto no es ron").unwrap_err();
         assert!(e.contains("items.ron"), "dice qué archivo falla: {e}");
-        assert!(parse_mod(&ModFiles { manifest: "(name: \"X\")", ..Default::default() }).is_err());
+        assert!(
+            parse_mod(&ModFiles {
+                manifest: "(name: \"X\")",
+                ..Default::default()
+            })
+            .is_err()
+        );
     }
 
     #[test]
@@ -287,14 +318,27 @@ mod tests {
         let out = check_mods(vec![bad, good, dup]);
         assert!(out[0].1.as_ref().unwrap_err().contains("no_existe"));
         assert!(out[1].1.is_ok());
-        assert!(out[2].1.as_ref().unwrap_err().contains("ejemplo"), "id repetido");
+        assert!(
+            out[2].1.as_ref().unwrap_err().contains("ejemplo"),
+            "id repetido"
+        );
+    }
+
+    #[test]
+    fn missing_ids_ignores_versions() {
+        let have = vec!["a@2".to_string()];
+        assert!(missing_ids(&["a@1".into()], &have).is_empty());
+        assert_eq!(missing_ids(&["b@1".into()], &have), vec!["b"]);
     }
 
     #[test]
     fn missing_compares_tags() {
         let have = vec!["a@1".to_string(), "b@2".to_string()];
         assert!(missing(&["a@1".into()], &have).is_empty());
-        assert_eq!(missing(&["a@2".into(), "c@1".into()], &have), vec!["a@2", "c@1"]);
+        assert_eq!(
+            missing(&["a@2".into(), "c@1".into()], &have),
+            vec!["a@2", "c@1"]
+        );
         assert!(missing(&[], &have).is_empty());
     }
 }

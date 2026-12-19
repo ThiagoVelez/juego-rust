@@ -23,6 +23,8 @@ pub struct HostInfo {
     pub host_name: String,
     pub mode: u8,
     pub game_version: String,
+    /// Mods del anfitrión («id@versión», ordenados).
+    pub mods: Vec<String>,
     /// Dirección donde escuchar (0.0.0.0 en la LAN, 127.0.0.1 en pruebas).
     pub bind: Ipv4Addr,
     /// Puertos a probar en orden (0: el que dé el sistema).
@@ -40,6 +42,7 @@ impl HostInfo {
             host_name: host_name.into(),
             mode,
             game_version: game_version.into(),
+            mods: vec![],
             bind: Ipv4Addr::UNSPECIFIED,
             ports: (GAME_PORT..GAME_PORT + 10).collect(),
             timeout: Duration::from_secs(10),
@@ -102,6 +105,9 @@ pub fn check_hello(
 ) -> Result<(), RejectReason> {
     if h.protocol != PROTOCOL || h.game_version != info.game_version {
         return Err(RejectReason::Version(info.game_version.clone()));
+    }
+    if h.mods != info.mods {
+        return Err(RejectReason::Mods(info.mods.clone()));
     }
     if players >= MAX_PLAYERS {
         return Err(RejectReason::Full);
