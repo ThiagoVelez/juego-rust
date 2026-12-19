@@ -20,6 +20,7 @@ mod mobs_view;
 mod net_host;
 mod net_remote;
 mod net_wire;
+mod panorama;
 mod player;
 mod players_view;
 mod recipes_view;
@@ -100,6 +101,7 @@ fn main() {
     .insert_resource(Time::<Fixed>::from_hz(20.0))
     .init_resource::<FloatingOrigin>()
     .init_resource::<players_view::OtherPlayers>()
+    .init_resource::<panorama::FogOverride>()
     .init_resource::<Streaming>()
     .init_resource::<sky::GameTime>()
     .init_resource::<player::MoveInput>()
@@ -317,7 +319,19 @@ fn main() {
         )
         .add_systems(
             OnEnter(AppState::Menu),
-            (audio::despawn_loops, players_view::despawn_players),
+            (
+                audio::despawn_loops,
+                players_view::despawn_players,
+                // Después de cerrar el mundo (que guarda su hora).
+                panorama::enter_menu.after(session::leave_world),
+            ),
+        )
+        .add_systems(OnExit(AppState::Menu), panorama::exit_menu)
+        .add_systems(
+            Update,
+            (panorama::run_panorama, panorama::walk_panorama)
+                .chain()
+                .run_if(panorama::in_menu),
         );
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
