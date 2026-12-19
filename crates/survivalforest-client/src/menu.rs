@@ -102,6 +102,7 @@ pub enum Action {
     InfoPanel,
     Sensitivity(i32),
     TexturePack(i32),
+    Effects(i32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -474,6 +475,14 @@ pub fn rebuild_menu(
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
                     ));
+                    c.spawn(row(
+                        format!(
+                            "Efectos gráficos: {}",
+                            crate::effects::level_name(s.effects)
+                        ),
+                        Action::Effects(-1),
+                        Action::Effects(1),
+                    ));
                     let packs = crate::texture_pack::list_packs(&crate::texture_pack::packs_dir());
                     let pack_name = s
                         .texture_pack
@@ -845,6 +854,11 @@ pub fn handle_actions(
         }
         Action::InfoPanel => {
             settings.info_panel = !settings.info_panel;
+            settings.save();
+        }
+        Action::Effects(d) => {
+            settings.effects =
+                (settings.effects as i32 + d).rem_euclid(crate::effects::LEVELS as i32) as u8;
             settings.save();
         }
         Action::TexturePack(d) => {

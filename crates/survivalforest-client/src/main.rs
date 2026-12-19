@@ -9,6 +9,7 @@
 
 mod audio;
 mod drops_view;
+mod effects;
 mod hud;
 mod icons;
 mod interact;

@@ -26,11 +26,18 @@ const SHADER: &str = "shaders/blocks.wesl";
 pub struct BlockParams {
     /// Color de la niebla (lineal).
     pub fog_color: Vec4,
+    /// Dirección hacia el sol (para el brillo del agua).
+    pub sun_dir: Vec4,
     pub sun_light: f32,
     pub fog_near: f32,
     pub fog_far: f32,
     /// 0 opaco, 1 recortado (hojas), 2 agua.
     pub mode: u32,
+    /// Bits de `effects.rs`.
+    pub effects: u32,
+    /// Capas de textura que se mecen (64 bits).
+    pub sway_lo: u32,
+    pub sway_hi: u32,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -127,14 +134,22 @@ pub fn setup_materials(
     settings: Option<Res<crate::settings::Settings>>,
 ) {
     let (near, far) = fog_range(vd.0, 0.0);
-    let pack = settings.and_then(|s| crate::texture_pack::pack_path(s.texture_pack.as_deref()));
+    let pack = settings
+        .as_ref()
+        .and_then(|s| crate::texture_pack::pack_path(s.texture_pack.as_deref()));
     let tiles = images.add(tiles_image(pack.as_deref()));
+    let effects = crate::effects::effect_bits(settings.as_ref().map(|s| s.effects).unwrap_or(1));
+    let (sway_lo, sway_hi) = crate::effects::sway_mask();
     let p = |mode| BlockParams {
         fog_color: LinearRgba::from(HORIZON).to_vec4(),
+        sun_dir: Vec4::new(0.0, 1.0, 0.0, 0.0),
         sun_light: 1.0,
         fog_near: near,
         fog_far: far,
         mode,
+        effects,
+        sway_lo,
+        sway_hi,
     };
     commands.insert_resource(BlockMaterials {
         tiles: tiles.clone(),

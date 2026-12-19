@@ -146,7 +146,10 @@ pub fn apply_time(
     mut block_mats: ResMut<Assets<BlockMaterial>>,
     mut clear: ResMut<ClearColor>,
     world: Option<ResMut<World>>,
-    vd: Res<crate::streaming::ViewDistance>,
+    (vd, settings): (
+        Res<crate::streaming::ViewDistance>,
+        Option<Res<crate::settings::Settings>>,
+    ),
     mut dome: Query<&mut Transform, With<SkyDome>>,
     cams: Query<&GlobalTransform, (With<Camera3d>, Without<SkyDome>)>,
     look: Option<Res<crate::weather_view::WeatherLook>>,
@@ -188,14 +191,21 @@ pub fn apply_time(
         quantize(hor.blue),
         1.0,
     );
+    let effects = crate::effects::effect_bits(settings.map(|s| s.effects).unwrap_or(1));
+    let q32 = |v: f32| (v * 32.0).round() / 32.0;
+    let sun_dir = Vec4::new(q32(sun.x), q32(sun.y), q32(sun.z), 0.0);
     for h in [&blocks.opaque, &blocks.cutout, &blocks.water] {
         let same = block_mats.get(h).is_some_and(|m| {
             m.params.sun_light == sun_light
                 && m.params.fog_color == fog
                 && m.params.fog_near == near
                 && m.params.fog_far == far
+                && m.params.effects == effects
+                && m.params.sun_dir == sun_dir
         });
         if !same && let Some(mut m) = block_mats.get_mut(h) {
+            m.params.effects = effects;
+            m.params.sun_dir = sun_dir;
             m.params.sun_light = sun_light;
             m.params.fog_color = fog;
             m.params.fog_near = near;
