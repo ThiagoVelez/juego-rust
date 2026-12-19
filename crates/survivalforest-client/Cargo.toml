@@ -15,3 +15,8 @@ survivalforest-sim = { path = "../survivalforest-sim" }
 bevy = "0.20"
 serde.workspace = true
 ron = "0.12"
+lz4_flex = "0.11"
+postcard = { version = "1", features = ["use-std"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -5199,11 +5199,14 @@ name = "survivalforest-client"
 version = "0.3.0"
 dependencies = [
  "bevy",
+ "lz4_flex",
+ "postcard",
  "ron",
  "serde",
  "survivalforest-core",
  "survivalforest-sim",
  "survivalforest-world",
+ "tempfile",
 ]
 
 [[package]]

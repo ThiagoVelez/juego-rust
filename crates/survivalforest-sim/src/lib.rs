@@ -12,6 +12,7 @@ pub mod grindstone;
 pub mod inventory;
 pub mod look;
 pub mod loot;
+pub mod markers;
 pub mod mining;
 pub mod mobs;
 pub mod persist;

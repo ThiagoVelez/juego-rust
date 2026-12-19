@@ -13,6 +13,8 @@ mod hud;
 mod icons;
 mod interact;
 mod look_view;
+#[allow(dead_code)] // La usa el mapa (tarea 4).
+mod map_tiles;
 mod menu;
 mod mobs_view;
 mod player;
