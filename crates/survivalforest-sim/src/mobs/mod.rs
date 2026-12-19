@@ -1,7 +1,9 @@
 //! Criaturas: estado, física por especie, deambular y eventos para el cliente.
 //! Todo es determinista con la semilla: el cliente solo dibuja lo que hay en `Mobs::list`.
 
+pub mod ai;
 pub mod body;
+pub mod path;
 
 use crate::fire::Fires;
 use crate::inventory::ItemStack;
@@ -52,6 +54,8 @@ pub struct AiMemory {
     pub mate: Option<MobId>,
     /// Trepadoras: pegada a una pared, subiendo.
     pub climbing: bool,
+    /// Voladoras: altura a la que ir en lugar de la de crucero.
+    pub fly_to: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -230,7 +234,19 @@ impl Mobs {
             if !loaded {
                 continue;
             }
-            let wish = self.wander(i, dt);
+            if self.fades(i, c.night) {
+                let m = &mut self.list[i];
+                m.dying = 1.0;
+                events.push(MobEvent::Died {
+                    id: m.id,
+                    kind: m.kind,
+                    pos: m.pos,
+                    drops: Vec::new(),
+                    xp: 0.0,
+                });
+                continue;
+            }
+            let wish = self.think(i, c, &mut events);
             let m = &mut self.list[i];
             body::step(c.w, m, wish, dt as f64);
             m.age += dt;
@@ -247,11 +263,20 @@ impl Mobs {
                 });
             }
         }
+        self.list.retain(|m| m.dying < 1.0);
         events
     }
 
+    /// Las criaturas voladoras hostiles (fantasmas) se desvanecen de día.
+    fn fades(&self, i: usize, night: f32) -> bool {
+        let d = self.list[i].def();
+        d.category == survivalforest_core::mob::Category::Hostile
+            && d.movement == survivalforest_core::mob::Movement::Fly
+            && night < 0.25
+    }
+
     /// Deambular: a ratos quieta, a ratos caminando hacia un rumbo al azar.
-    fn wander(&mut self, i: usize, dt: f32) -> DVec3 {
+    pub(super) fn wander(&mut self, i: usize, dt: f32) -> DVec3 {
         let m = &mut self.list[i];
         m.ai.timer -= dt;
         if m.ai.timer <= 0.0 {
@@ -270,5 +295,7 @@ impl Mobs {
     }
 }
 
+#[cfg(test)]
+mod ai_tests;
 #[cfg(test)]
 mod tests;

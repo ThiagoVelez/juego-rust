@@ -39,7 +39,9 @@ pub fn step(w: &impl ChunkAccess, m: &mut Mob, wish: DVec3, dt: f64) {
     let in_water = water(w, m.pos + DVec3::Y * 0.1);
     match movement {
         Movement::Fly => {
-            let target = ground_y(w, m.pos).unwrap_or(m.pos.y) + m.ai.fly_h as f64;
+            let target =
+                m.ai.fly_to
+                    .unwrap_or_else(|| ground_y(w, m.pos).unwrap_or(m.pos.y) + m.ai.fly_h as f64);
             v.y = ((target - m.pos.y) * 1.5).clamp(-speed.max(1.0), speed.max(1.0));
         }
         Movement::Swim if in_water => {
