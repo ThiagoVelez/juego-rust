@@ -13,8 +13,8 @@ mod hud;
 mod icons;
 mod interact;
 mod look_view;
-#[allow(dead_code)] // La usa el mapa (tarea 4).
 mod map_tiles;
+mod map_view;
 mod menu;
 mod mobs_view;
 mod player;
@@ -105,12 +105,14 @@ fn main() {
     .init_resource::<menu::CreateForm>()
     .init_resource::<hud::ShowDebug>()
     .init_resource::<recipes_view::RecipeBrowser>()
+    .init_resource::<map_view::MapState>()
     .add_message::<RemeshRequest>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
     .add_systems(
         OnEnter(AppState::Menu),
         (
+            map_view::save_and_drop,
             session::leave_world.run_if(resource_exists::<World>),
             drops_view::despawn_drops,
             mobs_view::despawn_mobs,
@@ -132,12 +134,21 @@ fn main() {
             menu::on_enter_game,
             hud::spawn_hud,
             look_view::spawn_look,
+            (
+                open_map.run_if(not(resource_exists::<map_view::MapData>)),
+                map_view::spawn_minimap,
+            )
+                .chain(),
             weather_view::spawn_weather.run_if(not(resource_exists::<weather_view::WeatherAssets>)),
         ),
     )
     .add_systems(
         OnExit(AppState::InGame),
-        (hud::despawn_hud, look_view::despawn_look),
+        (
+            hud::despawn_hud,
+            look_view::despawn_look,
+            map_view::despawn_minimap,
+        ),
     )
     .add_systems(OnEnter(AppState::Paused), menu::on_enter_pause)
     // Simulación (solo jugando)
@@ -218,14 +229,33 @@ fn main() {
     )
     .add_systems(
         Update,
+        (
+            map_view::update_tiles,
+            map_view::marker_keys,
+            map_view::toggle_map,
+            map_view::type_marker_name,
+            map_view::build_map,
+            map_view::update_big_map,
+            map_view::build_dialog,
+            map_view::update_minimap,
+            map_view::autosave_map,
+        )
+            .chain()
+            .after(screens::refresh_screen)
+            .before(player::place_camera)
+            .run_if(in_state(AppState::InGame)),
+    )
+    .add_systems(
+        Update,
         session::toggle_pause
             .after(screens::open_screens)
+            .after(map_view::toggle_map)
             .run_if(|s: Res<State<AppState>>| {
                 matches!(s.get(), AppState::InGame | AppState::Paused)
             }),
     )
     .add_systems(Update, sky::apply_time)
-    .add_systems(Last, session::save_on_exit);
+    .add_systems(Last, (session::save_on_exit, map_view::save_on_exit));
     // Fuente con tildes y eñes (Nunito, licencia OFL) en lugar de la de Bevy.
     app.world_mut()
         .resource_mut::<Assets<bevy::text::Font>>()
@@ -246,7 +276,10 @@ fn main() {
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)
-            .add_systems(Update, (shot_setup, shot_recipe, shot_mobs, smoke_test));
+            .add_systems(
+                Update,
+                (shot_setup, shot_recipe, shot_mobs, shot_map, smoke_test),
+            );
     }
     app.run();
 }
@@ -519,4 +552,56 @@ fn shot_mobs(
         m.vel = DVec3::ZERO;
         m.yaw = std::f32::consts::PI;
     }
+}
+
+/// Abre el mapa del mundo cargado (teselas y marcadores de su carpeta).
+fn open_map(mut commands: Commands, world: Res<World>, mut images: ResMut<Assets<Image>>) {
+    commands.insert_resource(map_view::MapData::open(
+        Some(world.dir.clone()),
+        &mut images,
+    ));
+}
+
+/// Depuración: `--shot-screen mapa` abre el mapa grande con dos marcadores de ejemplo.
+#[allow(clippy::too_many_arguments)]
+fn shot_map(
+    time: Res<Time>,
+    smoke: Res<Smoke>,
+    state: Res<State<AppState>>,
+    ss: Option<ResMut<screens::ScreenState>>,
+    md: Option<ResMut<map_view::MapData>>,
+    mut ms: ResMut<map_view::MapState>,
+    q: Query<&player::WorldPos>,
+    mut done: Local<bool>,
+) {
+    if *done
+        || arg_after("--shot-screen").as_deref() != Some("mapa")
+        || *state.get() != AppState::InGame
+        || time.elapsed_secs() < smoke.0 - 3.0
+    {
+        return;
+    }
+    let (Some(mut ss), Some(mut md), Ok(wp)) = (ss, md, q.single()) else {
+        return;
+    };
+    *done = true;
+    use survivalforest_sim::markers::{MarkerColor, MarkerIcon};
+    let (x, y, z) = (wp.pos.x as i32, wp.pos.y as i32, wp.pos.z as i32);
+    md.markers.add(
+        "Casa",
+        [x + 30, y, z - 20],
+        MarkerColor::Verde,
+        MarkerIcon::Casa,
+    );
+    md.markers.add(
+        "Cueva",
+        [x - 45, y, z + 35],
+        MarkerColor::Naranja,
+        MarkerIcon::Cueva,
+    );
+    md.markers.quick([x - 10, y, z - 60]);
+    md.version += 1;
+    ms.center = bevy::math::Vec2::new(wp.pos.x as f32, wp.pos.z as f32);
+    ms.zoom_idx = 2;
+    ss.screen = screens::GameScreen::Map;
 }

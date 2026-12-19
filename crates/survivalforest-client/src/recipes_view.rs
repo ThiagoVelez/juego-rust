@@ -71,7 +71,10 @@ const MAX_LIST: usize = 112;
 pub struct RecipesRoot;
 
 fn shown(ss: &ScreenState) -> bool {
-    !matches!(ss.screen, GameScreen::None | GameScreen::Death)
+    !matches!(
+        ss.screen,
+        GameScreen::None | GameScreen::Death | GameScreen::Map
+    )
 }
 
 fn text(t: impl Into<String>, size: f32, color: Color) -> impl Bundle {

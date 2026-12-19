@@ -24,6 +24,8 @@ pub enum GameScreen {
     Grindstone(BlockPos),
     Death,
     CreativeList,
+    /// Mapa grande (lo dibuja `map_view`).
+    Map,
 }
 
 /// Pantalla abierta, rejilla de crafteo (9 casillas; en 2×2 se usan las 4 primeras, por filas)
@@ -396,6 +398,8 @@ pub fn open_screens(
                 _ => ex.be.on_placed(pos, b),
             }
         }
+    } else if ss.screen == GameScreen::Map {
+        // El mapa grande abre y cierra con M (map_view).
     } else if keys.just_pressed(KeyCode::KeyE) && !rb.focused {
         if ss.screen == GameScreen::None {
             ss.screen = if mode.0 == GameMode::Creative {
@@ -542,7 +546,7 @@ pub fn build_screen(
     for e in &roots {
         commands.entity(e).despawn();
     }
-    if ss.screen == GameScreen::None {
+    if matches!(ss.screen, GameScreen::None | GameScreen::Map) {
         return;
     }
     let dim = if ss.screen == GameScreen::Death {
