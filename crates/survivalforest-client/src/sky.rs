@@ -74,6 +74,29 @@ pub fn setup_sky(
         NotShadowCaster,
         SkyDome,
     ));
+    commands.spawn((
+        Sun,
+        DirectionalLight {
+            illuminance: 0.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::default(),
+    ));
+}
+
+/// El sol que ilumina a las criaturas, figuras y objetos (los bloques tienen su propia luz).
+#[derive(Component)]
+pub struct Sun;
+
+/// Luz del sol (lux) y luz ambiente según la luz del cielo (0,15..1) y lo encapotado (0..1).
+pub fn sun_lighting(sun_light: f32, dark: f32) -> (f32, f32) {
+    let day = ((sun_light - 0.15) / 0.85).clamp(0.0, 1.0);
+    let cloud = 1.0 - 0.55 * dark.clamp(0.0, 1.0);
+    (
+        9_000.0 * day * cloud,
+        180.0 + 620.0 * sun_light.clamp(0.0, 1.0) * cloud,
+    )
 }
 
 pub fn advance_time(mut t: ResMut<GameTime>) {
@@ -127,6 +150,9 @@ pub fn apply_time(
     mut dome: Query<&mut Transform, With<SkyDome>>,
     cams: Query<&GlobalTransform, (With<Camera3d>, Without<SkyDome>)>,
     look: Option<Res<crate::weather_view::WeatherLook>>,
+    fog_override: Res<crate::panorama::FogOverride>,
+    mut sun_q: Query<(&mut DirectionalLight, &mut Transform), (With<Sun>, Without<SkyDome>)>,
+    mut ambient: ResMut<GlobalAmbientLight>,
 ) {
     let wt = gt.time;
     let look = look.map(|l| *l).unwrap_or_default();
@@ -153,7 +179,7 @@ pub fn apply_time(
         };
     }
     // Solo se escriben los materiales de bloques cuando algo cambia de verdad.
-    let (near, far) = crate::render::fog_range(vd.0, look.fog);
+    let (near, far) = crate::render::fog_range(fog_override.0.unwrap_or(vd.0), look.fog);
     let sun_light =
         quantize((wt.sun_light() * (1.0 - 0.5 * look.dark) + look.flash * 0.5).min(1.2));
     let fog = Vec4::new(
@@ -176,6 +202,17 @@ pub fn apply_time(
             m.params.fog_far = far;
         }
     }
+    // Sol y luz ambiente para lo que no es bloque (criaturas, jugadores, objetos).
+    let (lux, amb) = sun_lighting(wt.sun_light(), look.dark);
+    for (mut l, mut t) in &mut sun_q {
+        if (l.illuminance - lux).abs() > 1.0 {
+            l.illuminance = lux;
+        }
+        *t = Transform::default().looking_to(-sun, Vec3::Y);
+    }
+    if (ambient.brightness - amb).abs() > 0.5 {
+        ambient.brightness = amb;
+    }
     clear.0 = Color::from(hor);
     if let Some(mut w) = world {
         w.meta.time_ticks = wt.ticks;
@@ -189,6 +226,16 @@ pub fn apply_time(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn sun_lights_creatures_by_day_only() {
+        let (noon, amb_noon) = super::sun_lighting(1.0, 0.0);
+        let (night, amb_night) = super::sun_lighting(0.15, 0.0);
+        let (storm, _) = super::sun_lighting(1.0, 1.0);
+        assert!(noon > 5000.0 && night == 0.0);
+        assert!(amb_noon > amb_night && amb_night > 0.0);
+        assert!(storm < noon * 0.6, "con tormenta la luz baja");
+    }
     use super::*;
 
     #[test]

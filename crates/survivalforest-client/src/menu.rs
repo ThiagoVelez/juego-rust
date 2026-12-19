@@ -223,12 +223,21 @@ pub fn rebuild_menu(
     roots: Query<Entity, With<MenuRoot>>,
     net: Res<crate::net_host::NetRole>,
     browser: Res<crate::net_remote::LanBrowser>,
+    mut last_kind: Local<Option<u8>>,
 ) {
     let lan_changed = browser.is_changed() && *screen == Screen::Multiplayer;
+    // Solo importa el tipo de partida (la pausa muestra «Abrir a LAN» o «Cerrar LAN»): la red
+    // toca `NetRole` en cada tick y reconstruir por eso haría perder los clics.
+    let kind = match *net {
+        crate::net_host::NetRole::Offline => 0,
+        crate::net_host::NetRole::Host(_) => 1,
+        crate::net_host::NetRole::Remote(_) => 2,
+    };
+    let kind_changed = last_kind.replace(kind) != Some(kind);
     if !screen.is_changed()
         && !form.is_changed()
         && !settings.is_changed()
-        && !net.is_changed()
+        && !kind_changed
         && !lan_changed
     {
         return;
@@ -835,5 +844,49 @@ pub fn apply_fov(
         if let Projection::Perspective(pp) = p.as_mut() {
             pp.fov = settings.fov.to_radians();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net_host::NetRole;
+
+    /// Regresión 0.4.0: con la LAN abierta el anfitrión toca `NetRole` en cada tick; la pausa
+    /// no debe reconstruirse por eso (perdería los clics), solo si cambia el tipo de partida.
+    #[test]
+    fn pause_menu_not_rebuilt_when_net_is_only_touched() {
+        #[derive(Resource, Default)]
+        struct Built(u32);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Screen::Pause)
+            .init_resource::<CreateForm>()
+            .insert_resource(Settings::default())
+            .insert_resource(NetRole::Offline)
+            .init_resource::<crate::net_remote::LanBrowser>()
+            .init_resource::<Built>()
+            .add_systems(
+                Update,
+                (
+                    // Simula un sistema que pide acceso mutable en cada frame.
+                    |mut net: ResMut<NetRole>| {
+                        net.set_changed();
+                    },
+                    rebuild_menu,
+                    |q: Query<(), Added<MenuRoot>>, mut b: ResMut<Built>| {
+                        b.0 += q.iter().count() as u32;
+                    },
+                )
+                    .chain(),
+            );
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().resource::<Built>().0,
+            1,
+            "la pausa se reconstruyó de más"
+        );
     }
 }

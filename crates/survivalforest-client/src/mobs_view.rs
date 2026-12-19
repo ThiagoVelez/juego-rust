@@ -95,6 +95,13 @@ pub struct MobVisual {
     mats: Vec<Handle<StandardMaterial>>,
 }
 
+impl MobVisual {
+    /// Las partes del cuerpo, en el orden de `MobDef::body`.
+    pub(crate) fn parts(&self) -> &[Entity] {
+        &self.parts
+    }
+}
+
 /// Criatura que ya no está en la simulación: cae de lado y desaparece.
 #[derive(Component)]
 pub struct MobDying(f32);
@@ -159,7 +166,7 @@ fn mark_boxes(kind: MarkKind, s: Vec3) -> Vec<(Vec3, Vec3)> {
     }
 }
 
-fn spawn_mob(
+pub(crate) fn spawn_mob(
     commands: &mut Commands,
     assets: &mut MobAssets,
     meshes: &mut Assets<Mesh>,

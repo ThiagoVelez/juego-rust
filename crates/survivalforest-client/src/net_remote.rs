@@ -252,6 +252,11 @@ pub fn interp_remote(
     mut net: ResMut<NetRole>,
     ex: Option<ResMut<WorldExtras>>,
 ) {
+    // Mirar primero sin pedir acceso mutable: `remote_mut` marca `NetRole` como cambiado y eso
+    // reconstruiría el menú en cada frame (los botones dejarían de responder).
+    if !net.is_remote() {
+        return;
+    }
     let (Some(r), Some(mut ex)) = (net.remote_mut(), ex) else {
         return;
     };
@@ -551,6 +556,36 @@ pub fn remote_step(
 
 #[cfg(test)]
 mod tests {
+
+    /// Regresión 0.4.0: sin partida ajena, `interp_remote` marcaba `NetRole` como cambiado en
+    /// cada frame; el menú se reconstruía sin parar y sus botones no respondían al clic.
+    #[test]
+    fn interp_remote_leaves_offline_role_untouched() {
+        use bevy::prelude::*;
+        #[derive(Resource, Default)]
+        struct Changed(u32);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(NetRole::Offline)
+            .init_resource::<Changed>()
+            .add_systems(
+                Update,
+                (
+                    interp_remote,
+                    |net: Res<NetRole>, mut c: ResMut<Changed>| {
+                        if net.is_changed() {
+                            c.0 += 1;
+                        }
+                    },
+                )
+                    .chain(),
+            );
+        for _ in 0..5 {
+            app.update();
+        }
+        // Solo cuenta el primer frame (el recurso recién insertado).
+        assert_eq!(app.world().resource::<Changed>().0, 1);
+    }
     use super::*;
     use survivalforest_core::item::item_by_key;
     use survivalforest_net::proto::ItemSnap;
