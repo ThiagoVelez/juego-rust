@@ -73,6 +73,15 @@ pub fn save_survival(world_dir: &Path, s: &SurvivalSave) -> io::Result<()> {
     ron_write(&world_dir.join("survival.ron"), s)
 }
 
+/// Lee `weather.ron`. Sin archivo (mundos de la etapa 2) o dañado: cielo despejado.
+pub fn load_weather(world_dir: &Path, seed: u64) -> crate::weather::Weather {
+    ron_read(&world_dir.join("weather.ron")).unwrap_or_else(|_| crate::weather::Weather::new(seed))
+}
+
+pub fn save_weather(world_dir: &Path, w: &crate::weather::Weather) -> io::Result<()> {
+    ron_write(&world_dir.join("weather.ron"), w)
+}
+
 /// Región (32×32 chunks) de un bloque, como la de los archivos de región.
 pub fn region_of(p: BlockPos) -> (i32, i32) {
     let c = p.chunk();
@@ -302,6 +311,24 @@ mod tests {
         let s = load_survival(d.path());
         assert!(s.inventory.slots.is_empty());
         assert!(d.path().join("survival.ron.bak").exists());
+    }
+
+    #[test]
+    fn stage2_world_starts_clear() {
+        let d = tempfile::tempdir().unwrap();
+        let w = load_weather(d.path(), 7);
+        assert_eq!(w.sky, crate::weather::Sky::Clear);
+        assert_eq!(w, crate::weather::Weather::new(7));
+    }
+
+    #[test]
+    fn weather_roundtrip() {
+        let d = tempfile::tempdir().unwrap();
+        let mut w = crate::weather::Weather::new(3);
+        w.set(crate::weather::Sky::Storm);
+        w.tick(5.0);
+        save_weather(d.path(), &w).unwrap();
+        assert_eq!(load_weather(d.path(), 3), w);
     }
 
     #[test]

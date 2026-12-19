@@ -32,6 +32,16 @@ impl Biome {
         Biome::CloudForest,
     ];
 
+    /// Clave estable del bioma (la de `survivalforest_core::mob::BIOME_KEYS`).
+    pub fn key(self) -> &'static str {
+        let i = Biome::ALL.iter().position(|b| *b == self).unwrap_or(0);
+        survivalforest_core::mob::BIOME_KEYS[i]
+    }
+
+    pub fn from_key(k: &str) -> Option<Biome> {
+        Biome::ALL.iter().copied().find(|b| b.key() == k)
+    }
+
     pub fn name_es(self) -> &'static str {
         match self {
             Biome::CoffeeMountain => "Montaña cafetera",
@@ -99,5 +109,17 @@ impl Biome {
             return Biome::Paramo;
         }
         Biome::CoffeeMountain
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn biome_keys_match_core_list() {
+        let keys: Vec<&str> = super::Biome::ALL.iter().map(|b| b.key()).collect();
+        assert_eq!(keys, survivalforest_core::mob::BIOME_KEYS);
+        for b in super::Biome::ALL {
+            assert_eq!(super::Biome::from_key(b.key()), Some(b));
+        }
     }
 }

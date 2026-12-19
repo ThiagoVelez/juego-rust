@@ -13,9 +13,11 @@ pub mod mining;
 pub mod persist;
 pub mod physics;
 pub mod raycast;
+pub mod rng;
 pub mod swim;
 pub mod time;
 pub mod vitals;
+pub mod weather;
 pub mod xp;
 
 pub use physics::Aabb;
