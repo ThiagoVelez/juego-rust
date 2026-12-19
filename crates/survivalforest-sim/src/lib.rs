@@ -11,6 +11,7 @@ pub mod furnace;
 pub mod grindstone;
 pub mod inventory;
 pub mod mining;
+pub mod mobs;
 pub mod persist;
 pub mod physics;
 pub mod raycast;
