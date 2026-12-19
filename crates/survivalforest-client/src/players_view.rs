@@ -158,6 +158,8 @@ fn spawn_figure(
     let mat = |m: &mut Assets<StandardMaterial>, c: Color| {
         m.add(StandardMaterial {
             base_color: c,
+            // Un poco de luz propia para que la camisa se distinga también a contraluz.
+            emissive: c.to_linear() * 0.35,
             perceptual_roughness: 0.9,
             ..default()
         })

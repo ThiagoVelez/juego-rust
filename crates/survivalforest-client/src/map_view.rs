@@ -212,6 +212,52 @@ pub fn draw_player_dots(
     }
 }
 
+/// Los demás jugadores vivos como puntos (posición en x, z y color de camisa).
+fn player_dots(others: Option<&crate::players_view::OtherPlayers>) -> Vec<(Vec2, [u8; 3])> {
+    others
+        .iter()
+        .flat_map(|o| o.0.iter())
+        .filter(|o| o.alive)
+        .map(|o| {
+            let c = crate::players_view::shirt_color(&o.name).to_srgba();
+            let u = |v: f32| (v * 255.0) as u8;
+            (
+                Vec2::new(o.pos.x as f32, o.pos.z as f32),
+                [u(c.red), u(c.green), u(c.blue)],
+            )
+        })
+        .collect()
+}
+
+/// Cambia cuando algún punto cambia de bloque (para no recomponer la imagen en cada frame).
+fn dots_key(dots: &[(Vec2, [u8; 3])]) -> i64 {
+    dots.iter().fold(0i64, |k, (p, _)| {
+        k.wrapping_mul(31)
+            .wrapping_add(p.x.floor() as i64 * 7919 + p.y.floor() as i64)
+    })
+}
+
+/// El jugador vivo más cercano a `w` (mundo) a menos de `max_px` píxeles con ese zoom.
+pub fn player_near(
+    others: &[crate::players_view::Other],
+    w: Vec2,
+    px_per_block: f32,
+    max_px: f32,
+) -> Option<&str> {
+    others
+        .iter()
+        .filter(|o| o.alive)
+        .map(|o| {
+            (
+                o,
+                (Vec2::new(o.pos.x as f32, o.pos.z as f32) - w).length() * px_per_block,
+            )
+        })
+        .filter(|(_, d)| *d <= max_px)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(o, _)| o.name.as_str())
+}
+
 /// Flecha del jugador: triángulo blanco con borde negro que apunta hacia donde mira.
 fn draw_arrow(data: &mut [u8], size: u32, c: Vec2, yaw: f32, r: f32) {
     let f = Vec2::new(-yaw.sin(), -yaw.cos());
@@ -539,23 +585,8 @@ pub fn update_minimap(
     );
     let yaw_q = (p.yaw * 16.0).round() as i32;
     let now = time.elapsed_secs();
-    let dots: Vec<(Vec2, [u8; 3])> = others
-        .iter()
-        .flat_map(|o| o.0.iter())
-        .filter(|o| o.alive)
-        .map(|o| {
-            let c = crate::players_view::shirt_color(&o.name).to_srgba();
-            let u = |v: f32| (v * 255.0) as u8;
-            (
-                Vec2::new(o.pos.x as f32, o.pos.z as f32),
-                [u(c.red), u(c.green), u(c.blue)],
-            )
-        })
-        .collect();
-    let others_key = dots.iter().fold(0i64, |k, (p, _)| {
-        k.wrapping_mul(31)
-            .wrapping_add(p.x.floor() as i64 * 7919 + p.y.floor() as i64)
-    });
+    let dots = player_dots(others.as_deref());
+    let others_key = dots_key(&dots);
     if (b, yaw_q, md.version, others_key) == (last.0, last.1, last.2, last.4) || now - last.3 < 0.1
     {
         return;
@@ -696,7 +727,8 @@ pub fn update_big_map(
     node: Query<&RelativeCursorPosition, With<BigMapNode>>,
     mut cursor_text: Query<&mut Text, With<MapCursorText>>,
     player: Single<(&Player, &WorldPos)>,
-    mut last: Local<(Vec2, usize, u32)>,
+    others: Option<Res<crate::players_view::OtherPlayers>>,
+    mut last: Local<(Vec2, usize, u32, i64)>,
 ) {
     if ss.screen != GameScreen::Map {
         wheel.clear();
@@ -733,9 +765,22 @@ pub fn update_big_map(
         let s = (r + Vec2::splat(0.5)) * BIG as f32;
         screen_to_world(ms.center, zoom, BIG as f32, s)
     });
+    // Con el cursor sobre otro jugador se ve su nombre junto a las coordenadas.
+    let px_per_block = zoom * BIG_SHOWN / BIG as f32;
+    let hover = at.and_then(|w| {
+        others
+            .as_deref()
+            .and_then(|o| player_near(&o.0, w, px_per_block, 8.0))
+    });
     for mut t in &mut cursor_text {
         t.0 = at
-            .map(|w| format!("X {}  Z {}", w.x.floor() as i32, w.y.floor() as i32))
+            .map(|w| {
+                let xz = format!("X {}  Z {}", w.x.floor() as i32, w.y.floor() as i32);
+                match hover {
+                    Some(n) => format!("{n}  ·  {xz}"),
+                    None => xz,
+                }
+            })
             .unwrap_or_default();
     }
     if ms.editing.is_none()
@@ -774,7 +819,8 @@ pub fn update_big_map(
         });
         ms.dialog_ver += 1;
     }
-    let key = (ms.center, ms.zoom_idx, md.version);
+    let dots = player_dots(others.as_deref());
+    let key = (ms.center, ms.zoom_idx, md.version, dots_key(&dots));
     if key == *last {
         return;
     }
@@ -786,6 +832,7 @@ pub fn update_big_map(
         && let Some(data) = img.data.as_mut()
     {
         md.compose(data, BIG, ms.center, zoom, light, (me, p.yaw), false);
+        draw_player_dots(data, BIG, ms.center, zoom, &dots);
     }
 }
 
@@ -1062,6 +1109,38 @@ pub fn save_on_exit(mut exits: MessageReader<AppExit>, md: Option<Res<MapData>>)
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn hover_finds_nearest_living_player() {
+        use crate::players_view::Other;
+        let o = |name: &str, x: f64, alive: bool| Other {
+            id: 0,
+            name: name.into(),
+            pos: bevy::math::DVec3::new(x, 70.0, 0.0),
+            yaw: 0.0,
+            held: None,
+            alive,
+        };
+        let list = [
+            o("Ana", 10.0, true),
+            o("Beto", 3.0, false),
+            o("Caro", 2.0, true),
+        ];
+        // A 1 píxel por bloque, desde el origen: Beto está muerto, Caro a 2 px.
+        assert_eq!(
+            super::player_near(&list, Vec2::ZERO, 1.0, 8.0),
+            Some("Caro")
+        );
+        assert_eq!(
+            super::player_near(&list, Vec2::new(30.0, 0.0), 1.0, 8.0),
+            None
+        );
+        // Con zoom 4 Caro queda a 8 px: todavía cuenta; Ana a 40 no.
+        assert_eq!(
+            super::player_near(&list, Vec2::ZERO, 4.0, 8.0),
+            Some("Caro")
+        );
+    }
 
     #[test]
     fn player_dot_drawn_where_player_is() {

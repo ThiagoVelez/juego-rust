@@ -28,6 +28,7 @@ mod screens;
 mod session;
 mod settings;
 mod sky;
+mod smoke_lan;
 mod streaming;
 mod survival;
 mod textures;
@@ -60,11 +61,14 @@ fn main() {
         }
         return;
     }
-    let smoke = std::env::args().any(|a| a == "--smoke").then(|| {
-        arg_after("--smoke")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(20.0)
-    });
+    let smoke = std::env::args()
+        .any(|a| a == "--smoke" || a == "--smoke-lan")
+        .then(|| {
+            arg_after("--smoke")
+                .or_else(|| arg_after("--smoke-lan"))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(20.0)
+        });
     let settings = Settings::load();
     let mut app = App::new();
     app.add_plugins(
@@ -326,9 +330,11 @@ fn main() {
                     shot_mobs,
                     shot_map,
                     smoke_open_lan,
+                    smoke_lan::start_fake_client.run_if(smoke_lan::enabled),
                     smoke_test,
                 ),
-            );
+            )
+            .init_resource::<smoke_lan::FakeClient>();
     }
     app.run();
 }
@@ -491,6 +497,7 @@ fn smoke_test(
     mut taken: Local<bool>,
     mut wait: Local<f32>,
     mut exit: MessageWriter<AppExit>,
+    (net, fake): (Res<net_host::NetRole>, Res<smoke_lan::FakeClient>),
 ) {
     let t = time.elapsed_secs();
     if !*taken && t >= smoke.0 {
@@ -499,6 +506,14 @@ fn smoke_test(
             state.get(),
             st.meshed
         );
+        if smoke_lan::enabled() {
+            info!(
+                "Prueba LAN: cliente falso dentro {}, bloque roto {}, jugadores {}",
+                fake.joined.load(std::sync::atomic::Ordering::Relaxed),
+                fake.broke.load(std::sync::atomic::Ordering::Relaxed),
+                net.host().map(|h| h.players()).unwrap_or(1)
+            );
+        }
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(
@@ -508,7 +523,9 @@ fn smoke_test(
         *wait = t;
     }
     if *taken && t > *wait + 3.0 {
-        let ok = st.meshed > 0 && *state.get() == AppState::InGame;
+        let ok = st.meshed > 0
+            && *state.get() == AppState::InGame
+            && (!smoke_lan::enabled() || smoke_lan::ok(&net, &fake));
         exit.write(if ok {
             AppExit::Success
         } else {
@@ -523,7 +540,8 @@ fn smoke_open_lan(
     mut lan: ResMut<net_host::LanRequest>,
     mut done: Local<bool>,
 ) {
-    if !*done && *state.get() == AppState::InGame && std::env::args().any(|a| a == "--lan") {
+    let open = std::env::args().any(|a| a == "--lan") || smoke_lan::enabled();
+    if !*done && *state.get() == AppState::InGame && open {
         *done = true;
         lan.0 = Some(true);
     }

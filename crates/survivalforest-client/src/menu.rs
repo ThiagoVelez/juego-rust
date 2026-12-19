@@ -259,7 +259,7 @@ pub fn rebuild_menu(
             .spawn((card(420.0), BackgroundColor(CARD)))
             .with_children(|c| {
                 c.spawn(txt("SurvivalForest", 46.0, TEXT));
-                c.spawn(txt("Etapa 1 - mundo procedural", 15.0, MUTED));
+                c.spawn(txt("Etapa 4 - herramientas y LAN", 15.0, MUTED));
                 c.spawn(Node {
                     height: px(10),
                     ..default()
