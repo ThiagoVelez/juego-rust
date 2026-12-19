@@ -21,6 +21,7 @@ mod net_host;
 mod net_remote;
 mod net_wire;
 mod player;
+mod players_view;
 mod recipes_view;
 mod render;
 mod screens;
@@ -94,6 +95,7 @@ fn main() {
     .insert_resource(settings)
     .insert_resource(Time::<Fixed>::from_hz(20.0))
     .init_resource::<FloatingOrigin>()
+    .init_resource::<players_view::OtherPlayers>()
     .init_resource::<Streaming>()
     .init_resource::<sky::GameTime>()
     .init_resource::<player::MoveInput>()
@@ -194,6 +196,10 @@ fn main() {
             net_host::tick_notices,
             net_remote::browse_lan,
             net_remote::interp_remote,
+            players_view::show_notices,
+            (players_view::collect_others, players_view::sync_players)
+                .chain()
+                .run_if(players_view::in_world),
         ),
     )
     // Menús
@@ -305,7 +311,10 @@ fn main() {
             OnEnter(AppState::InGame),
             audio::spawn_loops.run_if(|q: Query<(), With<audio::WeatherLoop>>| q.is_empty()),
         )
-        .add_systems(OnEnter(AppState::Menu), audio::despawn_loops);
+        .add_systems(
+            OnEnter(AppState::Menu),
+            (audio::despawn_loops, players_view::despawn_players),
+        );
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)

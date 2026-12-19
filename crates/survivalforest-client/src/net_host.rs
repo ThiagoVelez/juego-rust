@@ -62,7 +62,6 @@ pub struct HostSession {
 }
 
 impl HostSession {
-    #[allow(dead_code)] // lo usa la línea «Red» de F3 (tarea 9)
     pub fn players(&self) -> usize {
         1 + self.remotes.len()
     }

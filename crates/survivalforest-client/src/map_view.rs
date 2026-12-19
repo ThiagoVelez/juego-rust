@@ -186,6 +186,32 @@ fn draw_icon(
     }
 }
 
+/// Puntos de los demás jugadores: un cuadrado de 5×5 con su color de camisa y borde negro.
+pub fn draw_player_dots(
+    data: &mut [u8],
+    size: u32,
+    center: Vec2,
+    zoom: f32,
+    dots: &[(Vec2, [u8; 3])],
+) {
+    for (p, c) in dots {
+        let s = world_to_screen(center, zoom, size as f32, *p);
+        let (cx, cy) = (s.x.round() as i32, s.y.round() as i32);
+        for dy in -3i32..=3 {
+            for dx in -3i32..=3 {
+                let edge = dx.abs() == 3 || dy.abs() == 3;
+                put(
+                    data,
+                    size,
+                    cx + dx,
+                    cy + dy,
+                    if edge { [0, 0, 0] } else { *c },
+                );
+            }
+        }
+    }
+}
+
 /// Flecha del jugador: triángulo blanco con borde negro que apunta hacia donde mira.
 fn draw_arrow(data: &mut [u8], size: u32, c: Vec2, yaw: f32, r: f32) {
     let f = Vec2::new(-yaw.sin(), -yaw.cos());
@@ -495,7 +521,8 @@ pub fn update_minimap(
     player: Single<(&Player, &WorldPos)>,
     mut root: Query<&mut Visibility, With<MiniRoot>>,
     mut coords: Query<&mut Text, With<MiniCoords>>,
-    mut last: Local<(IVec3, i32, u32, f32)>,
+    others: Option<Res<crate::players_view::OtherPlayers>>,
+    mut last: Local<(IVec3, i32, u32, f32, i64)>,
 ) {
     for mut v in &mut root {
         *v = if ss.screen == GameScreen::Map {
@@ -512,10 +539,28 @@ pub fn update_minimap(
     );
     let yaw_q = (p.yaw * 16.0).round() as i32;
     let now = time.elapsed_secs();
-    if (b, yaw_q, md.version) == (last.0, last.1, last.2) || now - last.3 < 0.1 {
+    let dots: Vec<(Vec2, [u8; 3])> = others
+        .iter()
+        .flat_map(|o| o.0.iter())
+        .filter(|o| o.alive)
+        .map(|o| {
+            let c = crate::players_view::shirt_color(&o.name).to_srgba();
+            let u = |v: f32| (v * 255.0) as u8;
+            (
+                Vec2::new(o.pos.x as f32, o.pos.z as f32),
+                [u(c.red), u(c.green), u(c.blue)],
+            )
+        })
+        .collect();
+    let others_key = dots.iter().fold(0i64, |k, (p, _)| {
+        k.wrapping_mul(31)
+            .wrapping_add(p.x.floor() as i64 * 7919 + p.y.floor() as i64)
+    });
+    if (b, yaw_q, md.version, others_key) == (last.0, last.1, last.2, last.4) || now - last.3 < 0.1
+    {
         return;
     }
-    *last = (b, yaw_q, md.version, now);
+    *last = (b, yaw_q, md.version, now, others_key);
     for mut t in &mut coords {
         t.0 = format!("X {}  Z {}", b.x, b.z);
     }
@@ -525,6 +570,7 @@ pub fn update_minimap(
         && let Some(data) = img.data.as_mut()
     {
         md.compose(data, MINI, me, 1.0, light, (me, p.yaw), true);
+        draw_player_dots(data, MINI, me, 1.0, &dots);
     }
 }
 
@@ -1016,6 +1062,32 @@ pub fn save_on_exit(mut exits: MessageReader<AppExit>, md: Option<Res<MapData>>)
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn player_dot_drawn_where_player_is() {
+        let size = 32u32;
+        let mut data = vec![0u8; (size * size * 4) as usize];
+        // Otro jugador 4 bloques al este del centro (16,16) con zoom 1.
+        super::draw_player_dots(
+            &mut data,
+            size,
+            Vec2::ZERO,
+            1.0,
+            &[(Vec2::new(4.0, 0.0), [10, 200, 30])],
+        );
+        let px = |x: u32, y: u32| {
+            let i = ((y * size + x) * 4) as usize;
+            [data[i], data[i + 1], data[i + 2]]
+        };
+        assert_eq!(px(20, 16), [10, 200, 30]);
+        assert_eq!(px(23, 16), [0, 0, 0]);
+        assert_eq!(px(16, 16), [0, 0, 0]);
+        assert_eq!(
+            data[((16 * size + 16) * 4 + 3) as usize],
+            0,
+            "el centro queda sin pintar"
+        );
+    }
     use super::*;
 
     #[test]

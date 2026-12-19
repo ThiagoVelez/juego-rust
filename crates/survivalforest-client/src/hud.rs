@@ -524,6 +524,7 @@ pub fn update_debug(
     player: Single<&WorldPos, With<Player>>,
     mut q: Single<(&mut Text, &mut BackgroundColor), With<DebugText>>,
     mut ex: Option<ResMut<crate::survival::WorldExtras>>,
+    net: Res<crate::net_host::NetRole>,
 ) {
     if keys.just_released(KeyCode::F3) && !keys.pressed(KeyCode::KeyT) {
         show.0 = !show.0;
@@ -552,7 +553,7 @@ pub fn update_debug(
         .unwrap_or(0.0);
     let life = ex.as_deref().map(life_line).unwrap_or_default();
     text.0 = format!(
-        "SurvivalForest - etapa 3\nFPS: {fps:.0}\nXYZ: {:.2} / {:.2} / {:.2}\nChunk: {} {}\nBioma: {}\nChunks cargados: {} - mallados: {}\nHora: {}{}{life}",
+        "SurvivalForest - etapa 4\nFPS: {fps:.0}\nXYZ: {:.2} / {:.2} / {:.2}\nChunk: {} {}\nBioma: {}\nChunks cargados: {} - mallados: {}\nHora: {}{}{life}\n{}",
         p.x,
         p.y,
         p.z,
@@ -562,7 +563,8 @@ pub fn update_debug(
         world.columns.len(),
         st.meshed,
         clock(gt.time.ticks),
-        if gt.fast { " (×100)" } else { "" }
+        if gt.fast { " (×100)" } else { "" },
+        crate::players_view::net_line(&crate::players_view::summary(&net)),
     );
     bg.0 = Color::srgba(0.0, 0.0, 0.0, 0.45);
 }

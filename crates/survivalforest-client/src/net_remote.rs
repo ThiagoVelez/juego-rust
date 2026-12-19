@@ -106,7 +106,6 @@ pub struct Figure {
 
 pub struct RemoteSession {
     pub client: Client,
-    #[allow(dead_code)] // lo usa la tarea 9 (figuras)
     pub player_id: u32,
     pub players: HashMap<u32, Figure>,
     mobs: HashMap<u32, (Mob, Interp<DVec3>)>,
@@ -137,7 +136,6 @@ impl RemoteSession {
         self.client.send(m);
     }
 
-    #[allow(dead_code)] // lo usa la línea «Red» de F3 (tarea 9)
     pub fn peer(&self) -> SocketAddr {
         self.client.peer()
     }
