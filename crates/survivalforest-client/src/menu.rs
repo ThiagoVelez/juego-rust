@@ -18,6 +18,48 @@ const BTN_HOVER: Color = Color::srgba(0.42, 0.3, 0.2, 1.0);
 const BTN_DANGER: Color = Color::srgba(0.55, 0.18, 0.15, 0.95);
 const TEXT: Color = Color::srgb(1.0, 0.97, 0.92);
 const MUTED: Color = Color::srgb(0.85, 0.78, 0.7);
+const ERROR: Color = Color::srgb(1.0, 0.55, 0.45);
+const GREY: Color = Color::srgb(0.55, 0.52, 0.5);
+
+/// Campo de texto con foco (se escribe en `type_into_form`).
+fn text_field(
+    label: &str,
+    value: &str,
+    focused: bool,
+    hint: &str,
+    f: Field,
+    width: f32,
+) -> impl Bundle {
+    let empty = value.is_empty() && !focused;
+    let shown = if empty {
+        hint.to_string()
+    } else {
+        format!("{value}{}", if focused { "|" } else { "" })
+    };
+    (
+        Button,
+        Hovered::default(),
+        Node {
+            width: px(width),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::axes(px(12), px(8)),
+            border: UiRect::all(px(2)),
+            border_radius: BorderRadius::all(px(10)),
+            ..default()
+        },
+        BorderColor::all(if focused {
+            Color::srgb(0.95, 0.75, 0.45)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.2)
+        }),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.35)),
+        observe(move |_: On<Activate>, mut ui: ResMut<UiAction>| ui.0 = Some(Action::Focus(f))),
+        children![
+            txt(label.to_string(), 13.0, MUTED),
+            txt(shown, 18.0, if empty { MUTED } else { TEXT })
+        ],
+    )
+}
 
 #[derive(Resource, Clone, PartialEq, Default)]
 pub enum Screen {
@@ -27,6 +69,7 @@ pub enum Screen {
     Create,
     Settings,
     ConfirmDelete(PathBuf, String),
+    Multiplayer,
     Pause,
     Loading,
     None,
@@ -49,6 +92,10 @@ pub enum Action {
     SaveAndQuit,
     OpenLan,
     CloseLan,
+    Multiplayer,
+    RefreshLan,
+    Join(std::net::SocketAddr),
+    JoinIp,
     ViewDistance(i32),
     Fov(i32),
     Volume(i32),
@@ -61,6 +108,8 @@ pub enum Field {
     #[default]
     Name,
     Seed,
+    Ip,
+    PlayerName,
 }
 
 #[derive(Resource, Default)]
@@ -143,8 +192,17 @@ pub fn hover_colors(mut q: Query<(&Hovered, &mut BackgroundColor), With<Button>>
     }
 }
 
-pub fn on_enter_menu(mut screen: ResMut<Screen>) {
+pub fn on_enter_menu(
+    mut screen: ResMut<Screen>,
+    mut browser: ResMut<crate::net_remote::LanBrowser>,
+) {
     *screen = Screen::Title;
+    // Tras perder la conexión se vuelve a la pantalla Multijugador con el aviso.
+    if browser.back_to_lan {
+        browser.back_to_lan = false;
+        browser.start();
+        *screen = Screen::Multiplayer;
+    }
 }
 pub fn on_enter_loading(mut screen: ResMut<Screen>) {
     *screen = Screen::Loading;
@@ -164,8 +222,15 @@ pub fn rebuild_menu(
     settings: Res<Settings>,
     roots: Query<Entity, With<MenuRoot>>,
     net: Res<crate::net_host::NetRole>,
+    browser: Res<crate::net_remote::LanBrowser>,
 ) {
-    if !screen.is_changed() && !form.is_changed() && !settings.is_changed() && !net.is_changed() {
+    let lan_changed = browser.is_changed() && *screen == Screen::Multiplayer;
+    if !screen.is_changed()
+        && !form.is_changed()
+        && !settings.is_changed()
+        && !net.is_changed()
+        && !lan_changed
+    {
         return;
     }
     for e in &roots {
@@ -200,6 +265,7 @@ pub fn rebuild_menu(
                     ..default()
                 });
                 c.spawn(button("Un jugador", Action::SinglePlayer, 300.0, false));
+                c.spawn(button("Multijugador", Action::Multiplayer, 300.0, false));
                 c.spawn(button("Ajustes", Action::OpenSettings, 300.0, false));
                 c.spawn(button("Salir", Action::Quit, 300.0, false));
             })
@@ -357,6 +423,14 @@ pub fn rebuild_menu(
                 .spawn((card(460.0), BackgroundColor(CARD)))
                 .with_children(|c| {
                     c.spawn(txt("Ajustes", 30.0, TEXT));
+                    c.spawn(text_field(
+                        "Nombre (en las partidas LAN)",
+                        &s.player_name,
+                        form.focus == Field::PlayerName,
+                        "Jugador",
+                        Field::PlayerName,
+                        380.0,
+                    ));
                     c.spawn(row(
                         format!("Distancia de visión: {} chunks", s.view_distance),
                         Action::ViewDistance(-2),
@@ -404,6 +478,95 @@ pub fn rebuild_menu(
                 });
             })
             .id(),
+        Screen::Multiplayer => {
+            let b = &*browser;
+            commands
+                .spawn((card(600.0), BackgroundColor(CARD)))
+                .with_children(|c| {
+                    c.spawn(txt("Multijugador", 30.0, TEXT));
+                    c.spawn(txt(
+                        format!("Jugarás como {}", settings.player_name),
+                        14.0,
+                        MUTED,
+                    ));
+                    if b.games.is_empty() {
+                        c.spawn(txt("Buscando partidas en la red local...", 16.0, MUTED));
+                    }
+                    for (addr, a) in b.games.iter().take(6) {
+                        let same = a.game_version == crate::net_host::GAME_VERSION
+                            && a.protocol == survivalforest_net::PROTOCOL;
+                        let full = a.players >= a.max;
+                        let mode = if a.mode == 1 {
+                            "Creativo"
+                        } else {
+                            "Supervivencia"
+                        };
+                        let color = if same { TEXT } else { GREY };
+                        let addr = std::net::SocketAddr::new(addr.ip(), a.port);
+                        c.spawn(Node {
+                            column_gap: px(8),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        })
+                        .with_children(|r| {
+                            r.spawn((
+                                Node {
+                                    width: px(380),
+                                    flex_direction: FlexDirection::Column,
+                                    ..default()
+                                },
+                                children![
+                                    txt(a.world.clone(), 18.0, color),
+                                    txt(
+                                        format!("{} - {}/{} - {mode}", a.host, a.players, a.max),
+                                        13.0,
+                                        if same { MUTED } else { GREY }
+                                    )
+                                ],
+                            ));
+                            if !same {
+                                r.spawn(txt("Versión distinta", 15.0, GREY));
+                            } else if full {
+                                r.spawn(txt("Llena", 15.0, GREY));
+                            } else {
+                                r.spawn(button("Entrar", Action::Join(addr), 130.0, false));
+                            }
+                        });
+                    }
+                    c.spawn(Node {
+                        column_gap: px(8),
+                        align_items: AlignItems::End,
+                        margin: UiRect::top(px(8)),
+                        ..default()
+                    })
+                    .with_children(|r| {
+                        r.spawn(text_field(
+                            "Conectar a una IP",
+                            &b.ip,
+                            form.focus == Field::Ip,
+                            "192.168.1.5 o 192.168.1.5:47800",
+                            Field::Ip,
+                            380.0,
+                        ));
+                        r.spawn(button("Conectar", Action::JoinIp, 130.0, false));
+                    });
+                    if b.connecting {
+                        c.spawn(txt("Conectando...", 16.0, MUTED));
+                    } else if let Some(e) = &b.error {
+                        c.spawn(txt(e.clone(), 16.0, ERROR));
+                    }
+                    c.spawn(Node {
+                        column_gap: px(10),
+                        margin: UiRect::top(px(8)),
+                        ..default()
+                    })
+                    .with_children(|r| {
+                        r.spawn(button("Actualizar", Action::RefreshLan, 220.0, false));
+                        r.spawn(button("Volver", Action::Back, 220.0, false));
+                    });
+                })
+                .id()
+        }
         Screen::Pause => commands
             .spawn((card(400.0), BackgroundColor(CARD)))
             .with_children(|c| {
@@ -411,7 +574,7 @@ pub fn rebuild_menu(
                 c.spawn(button("Volver al juego", Action::Resume, 300.0, false));
                 if net.host().is_some() {
                     c.spawn(button("Cerrar LAN", Action::CloseLan, 300.0, false));
-                } else {
+                } else if !net.is_remote() {
                     c.spawn(button("Abrir a LAN", Action::OpenLan, 300.0, false));
                 }
                 c.spawn(button("Ajustes", Action::OpenSettings, 300.0, false));
@@ -452,37 +615,78 @@ pub fn type_into_form(
     mut keys: MessageReader<KeyboardInput>,
     screen: Res<Screen>,
     mut form: ResMut<CreateForm>,
+    mut settings: ResMut<Settings>,
+    mut browser: ResMut<crate::net_remote::LanBrowser>,
+    mut ui: ResMut<UiAction>,
 ) {
-    if *screen != Screen::Create {
-        keys.clear();
-        return;
-    }
+    let target = match (&*screen, form.focus) {
+        (Screen::Create, _) => 0,
+        (Screen::Multiplayer, _) => 1,
+        (Screen::Settings, Field::PlayerName) => 2,
+        _ => {
+            keys.clear();
+            return;
+        }
+    };
     for k in keys.read() {
         if k.state != ButtonState::Pressed {
             continue;
         }
-        let focus = form.focus;
-        let target = if focus == Field::Name {
-            &mut form.name
-        } else {
-            &mut form.seed
-        };
-        match &k.logical_key {
-            Key::Backspace => {
-                target.pop();
-            }
-            Key::Tab => {
-                form.focus = if focus == Field::Name {
-                    Field::Seed
+        match target {
+            0 => {
+                let focus = form.focus;
+                let text = if focus == Field::Name {
+                    &mut form.name
                 } else {
-                    Field::Name
+                    &mut form.seed
+                };
+                match &k.logical_key {
+                    Key::Backspace => {
+                        text.pop();
+                    }
+                    Key::Tab => {
+                        form.focus = if focus == Field::Name {
+                            Field::Seed
+                        } else {
+                            Field::Name
+                        }
+                    }
+                    Key::Character(s) if text.chars().count() < 32 => {
+                        text.extend(s.chars().filter(|c| !c.is_control()));
+                    }
+                    Key::Space if text.chars().count() < 32 => text.push(' '),
+                    _ => {}
                 }
             }
-            Key::Character(s) if target.chars().count() < 32 => {
-                target.extend(s.chars().filter(|c| !c.is_control()));
+            1 => match &k.logical_key {
+                Key::Backspace => {
+                    browser.ip.pop();
+                }
+                Key::Enter => ui.0 = Some(Action::JoinIp),
+                Key::Character(s) if browser.ip.chars().count() < 64 => {
+                    let add: String = s.chars().filter(|c| !c.is_control()).collect();
+                    browser.ip.push_str(&add);
+                }
+                _ => {}
+            },
+            _ => {
+                let name = &mut settings.player_name;
+                match &k.logical_key {
+                    Key::Backspace => {
+                        name.pop();
+                    }
+                    Key::Character(s) if name.chars().count() < crate::settings::MAX_NAME => {
+                        name.extend(
+                            s.chars()
+                                .filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' ')),
+                        );
+                    }
+                    Key::Space if name.chars().count() < crate::settings::MAX_NAME => {
+                        name.push(' ')
+                    }
+                    _ => {}
+                }
             }
-            Key::Space if target.chars().count() < 32 => target.push(' '),
-            _ => {}
         }
     }
 }
@@ -499,6 +703,7 @@ pub fn handle_actions(
     mut exit: MessageWriter<AppExit>,
     mut cursor: Single<&mut bevy::window::CursorOptions>,
     mut lan: ResMut<crate::net_host::LanRequest>,
+    mut browser: ResMut<crate::net_remote::LanBrowser>,
 ) {
     let Some(a) = ui.0.take() else { return };
     let in_pause = *state.get() == AppState::Paused;
@@ -509,6 +714,14 @@ pub fn handle_actions(
             exit.write(AppExit::Success);
         }
         Action::Back => {
+            if *screen == Screen::Multiplayer {
+                browser.stop();
+            }
+            if *screen == Screen::Settings {
+                settings.player_name = crate::settings::valid_name(&settings.player_name);
+                settings.save();
+                form.focus = Field::Name;
+            }
             *screen = if in_pause {
                 Screen::Pause
             } else if *screen == Screen::Create {
@@ -564,6 +777,21 @@ pub fn handle_actions(
             cursor.visible = false;
         }
         Action::SaveAndQuit => next.set(AppState::Menu),
+        Action::Multiplayer => {
+            browser.start();
+            browser.error = None;
+            form.focus = Field::Ip;
+            *screen = Screen::Multiplayer;
+        }
+        Action::RefreshLan => {
+            browser.stop();
+            browser.start();
+        }
+        Action::Join(addr) => browser.connect(addr, settings.player_name.clone()),
+        Action::JoinIp => match crate::net_remote::parse_addr(&browser.ip) {
+            Some(addr) => browser.connect(addr, settings.player_name.clone()),
+            None => browser.error = Some(survivalforest_net::proto::RejectReason::Bad.message()),
+        },
         Action::OpenLan | Action::CloseLan => {
             lan.0 = Some(matches!(a, Action::OpenLan));
             next.set(AppState::InGame);

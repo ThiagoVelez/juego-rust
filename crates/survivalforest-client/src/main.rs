@@ -18,6 +18,7 @@ mod map_view;
 mod menu;
 mod mobs_view;
 mod net_host;
+mod net_remote;
 mod net_wire;
 mod player;
 mod recipes_view;
@@ -109,6 +110,7 @@ fn main() {
     .init_resource::<recipes_view::RecipeBrowser>()
     .init_resource::<map_view::MapState>()
     .init_resource::<net_host::NetRole>()
+    .init_resource::<net_remote::LanBrowser>()
     .init_resource::<net_host::LanRequest>()
     .init_resource::<net_host::Notices>()
     .init_resource::<streaming::ExtraFoci>()
@@ -133,7 +135,11 @@ fn main() {
     )
     .add_systems(
         OnEnter(AppState::Loading),
-        (session::enter_world, menu::on_enter_loading),
+        (
+            session::enter_world.run_if(resource_exists::<session::PendingWorld>),
+            session::enter_remote.run_if(resource_exists::<net_remote::PendingRemote>),
+            menu::on_enter_loading,
+        ),
     )
     .add_systems(
         OnEnter(AppState::InGame),
@@ -164,7 +170,8 @@ fn main() {
         (
             player::physics_step,
             survival::survival_step,
-            survival::life_step,
+            // En una partida ajena el mundo (criaturas, fuego, clima) lo mueve el anfitrión.
+            survival::life_step.run_if(|n: Res<net_host::NetRole>| !n.is_remote()),
             net_host::host_step,
             sky::advance_time,
         )
@@ -172,11 +179,21 @@ fn main() {
             // Con la LAN abierta el mundo sigue en marcha aunque el anfitrión esté en pausa.
             .run_if(net_host::sim_running),
     )
+    // El cliente LAN habla con el anfitrión también durante la carga (pide las columnas).
+    .add_systems(
+        FixedUpdate,
+        net_remote::remote_step
+            .after(survival::survival_step)
+            .before(survival::life_step)
+            .run_if(net_remote::remote_running),
+    )
     .add_systems(
         Update,
         (
             net_host::lan_requests.run_if(resource_exists::<World>),
             net_host::tick_notices,
+            net_remote::browse_lan,
+            net_remote::interp_remote,
         ),
     )
     // Menús
@@ -294,7 +311,14 @@ fn main() {
             .add_systems(Startup, smoke_start)
             .add_systems(
                 Update,
-                (shot_setup, shot_recipe, shot_mobs, shot_map, smoke_test),
+                (
+                    shot_setup,
+                    shot_recipe,
+                    shot_mobs,
+                    shot_map,
+                    smoke_open_lan,
+                    smoke_test,
+                ),
             );
     }
     app.run();
@@ -316,8 +340,21 @@ fn assets_dir() -> String {
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into()
 }
 
-/// Prueba de arranque: mundo nuevo en una carpeta temporal (semilla fija).
-fn smoke_start(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
+/// Prueba de arranque: mundo nuevo en una carpeta temporal (semilla fija). Con
+/// `--join <ip>` entra en esa partida LAN (con `--name <nombre>`).
+fn smoke_start(
+    mut commands: Commands,
+    mut next: ResMut<NextState<AppState>>,
+    mut browser: ResMut<net_remote::LanBrowser>,
+    settings: Res<Settings>,
+) {
+    if let Some(addr) = arg_after("--join").and_then(|a| net_remote::parse_addr(&a)) {
+        let name = arg_after("--name")
+            .map(|n| settings::valid_name(&n))
+            .unwrap_or_else(|| settings.player_name.clone());
+        browser.connect(addr, name);
+        return;
+    }
     let root = std::env::temp_dir().join(format!("survivalforest-smoke-{}", std::process::id()));
     let mode = if std::env::args().any(|a| a == "--creative") {
         GameMode::Creative
@@ -455,7 +492,9 @@ fn smoke_test(
         );
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk("smoke.png"));
+            .observe(save_to_disk(
+                arg_after("--shot-file").unwrap_or_else(|| "smoke.png".into()),
+            ));
         *taken = true;
         *wait = t;
     }
@@ -466,6 +505,18 @@ fn smoke_test(
         } else {
             AppExit::error()
         });
+    }
+}
+
+/// Depuración: `--lan` abre el mundo de la prueba de humo a la LAN al empezar a jugar.
+fn smoke_open_lan(
+    state: Res<State<AppState>>,
+    mut lan: ResMut<net_host::LanRequest>,
+    mut done: Local<bool>,
+) {
+    if !*done && *state.get() == AppState::InGame && std::env::args().any(|a| a == "--lan") {
+        *done = true;
+        lan.0 = Some(true);
     }
 }
 

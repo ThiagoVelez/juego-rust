@@ -53,6 +53,14 @@ pub struct World {
     pub edits: Vec<(BlockPos, BlockId)>,
     /// Si es false, `set_block` no apunta nada en `edits`.
     pub log_edits: bool,
+    /// Mundo de una partida LAN ajena: las columnas vienen del anfitrión y no se guarda nada.
+    pub remote: bool,
+    /// (Remoto) ediciones de columnas pedidas y aún no recibidas.
+    pub pending: survivalforest_sim::lan::PendingEdits,
+    /// (Remoto) columnas a pedir al anfitrión.
+    pub want: Vec<ChunkPos>,
+    /// (Remoto) columnas recibidas: bytes, o None para generarla con la semilla.
+    pub incoming: Vec<(ChunkPos, Option<Vec<u8>>)>,
 }
 
 impl ChunkAccess for World {
@@ -77,8 +85,11 @@ impl World {
         self.store.load_raw(p)
     }
 
-    /// Guarda en disco todos los chunks modificados.
+    /// Guarda en disco todos los chunks modificados (en remoto, nada).
     pub fn save_all(&mut self) {
+        if self.remote {
+            return;
+        }
         for c in self.columns.values_mut() {
             if c.dirty {
                 if let Err(e) = self.store.save(c) {
@@ -142,6 +153,8 @@ impl Streaming {
 }
 
 const MAX_TASKS: usize = 8;
+/// Columnas pedidas al anfitrión a la vez, como mucho.
+const MAX_WAITING: usize = 48;
 
 /// Cambia un bloque: actualiza la luz y pide el remallado del chunk y de los vecinos tocados.
 pub fn set_block(
@@ -225,6 +238,46 @@ pub fn stream_chunks(
     for f in &foci {
         wanted.extend(spiral(*f, REMOTE_RADIUS));
     }
+    if world.remote {
+        // Se piden al anfitrión (las más cercanas primero, con un tope de pedidas a la vez).
+        for p in &wanted {
+            if world.pending.waiting_count() >= MAX_WAITING {
+                break;
+            }
+            if world.columns.contains_key(p)
+                || st.gen_tasks.contains_key(p)
+                || world.pending.is_waiting(*p)
+            {
+                continue;
+            }
+            world.pending.requested(*p);
+            world.want.push(*p);
+        }
+        // Las que llegaron se decodifican (o generan) en tareas.
+        let mut later = Vec::new();
+        for (p, bytes) in std::mem::take(&mut world.incoming) {
+            if !world.pending.is_waiting(p) || world.columns.contains_key(&p) {
+                continue;
+            }
+            if st.gen_tasks.len() >= MAX_TASKS || st.gen_tasks.contains_key(&p) {
+                later.push((p, bytes));
+                continue;
+            }
+            let g = world.gen_.clone();
+            st.gen_tasks.insert(
+                p,
+                pool.spawn(async move {
+                    let mut c = bytes
+                        .and_then(|r| decode_chunk(p, &r))
+                        .unwrap_or_else(|| g.generate(p));
+                    light_column(&mut c);
+                    c
+                }),
+            );
+        }
+        world.incoming = later;
+        wanted.clear();
+    }
     for p in wanted {
         if st.gen_tasks.len() >= MAX_TASKS {
             break;
@@ -253,6 +306,13 @@ pub fn stream_chunks(
     for (p, c) in done {
         st.gen_tasks.remove(&p);
         world.columns.insert(p, c);
+        // Ediciones que llegaron mientras la columna viajaba.
+        for (at, b) in world.pending.take(p) {
+            if let Some(col) = world.columns.get_mut(&p) {
+                col.set(at.local(), b);
+            }
+            relight_around(&mut *world, at);
+        }
         // Une la luz con los vecinos ya cargados y vuelve a mallar los que cambien.
         for n in light_seam(&mut *world, p) {
             if n == p || st.entities.contains_key(&n) || st.mesh_tasks.contains_key(&n) {
@@ -345,6 +405,7 @@ pub fn stream_chunks(
     {
         if let Some(c) = world.columns.remove(&p)
             && c.dirty
+            && !world.remote
         {
             let _ = world.store.save(&c);
         }

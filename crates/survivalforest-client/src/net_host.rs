@@ -103,6 +103,7 @@ pub enum NetRole {
     #[default]
     Offline,
     Host(Box<HostSession>),
+    Remote(Box<crate::net_remote::RemoteSession>),
 }
 
 impl NetRole {
@@ -118,13 +119,28 @@ impl NetRole {
             _ => None,
         }
     }
+    pub fn remote(&self) -> Option<&crate::net_remote::RemoteSession> {
+        match self {
+            NetRole::Remote(r) => Some(r),
+            _ => None,
+        }
+    }
+    pub fn remote_mut(&mut self) -> Option<&mut crate::net_remote::RemoteSession> {
+        match self {
+            NetRole::Remote(r) => Some(r),
+            _ => None,
+        }
+    }
+    pub fn is_remote(&self) -> bool {
+        matches!(self, NetRole::Remote(_))
+    }
 }
 
 /// La simulación corre jugando y, con la LAN abierta, también en la pausa del anfitrión.
 pub fn sim_running(state: Res<State<crate::AppState>>, net: Res<NetRole>) -> bool {
     match state.get() {
         crate::AppState::InGame => true,
-        crate::AppState::Paused => net.host().is_some(),
+        crate::AppState::Paused => !matches!(*net, NetRole::Offline),
         _ => false,
     }
 }
@@ -302,12 +318,25 @@ fn close_host(net: &mut NetRole, world: &mut World, foci: &mut ExtraFoci) {
     foci.0.clear();
 }
 
-/// Al salir del mundo se cierra la LAN (y se guardan los remotos).
+/// Al salir del mundo se cierra la LAN (y se guardan los remotos). Un cliente envía su estado
+/// y se despide.
 pub fn close_lan_on_leave(
     mut net: ResMut<NetRole>,
     world: Option<ResMut<World>>,
     mut foci: ResMut<ExtraFoci>,
+    st: Option<Res<PlayerState>>,
+    q: Query<(&Player, &WorldPos)>,
 ) {
+    if let NetRole::Remote(r) = &*net {
+        if let (Some(st), Some((p, wp))) = (st.as_deref(), q.iter().next()) {
+            r.send(ToHost::PlayerState(crate::net_remote::player_blob(
+                p, wp, st,
+            )));
+        }
+        r.client.close();
+        *net = NetRole::Offline;
+        return;
+    }
     if let Some(mut w) = world {
         close_host(&mut net, &mut w, &mut foci);
     } else {

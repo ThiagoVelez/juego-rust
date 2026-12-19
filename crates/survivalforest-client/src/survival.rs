@@ -101,9 +101,14 @@ pub fn survival_tick(
     feet: DVec3,
     ctx: VitalsCtx,
     dt: f32,
+    remote: bool,
 ) {
     st.hurt_flash = (st.hurt_flash - dt).max(0.0);
-    ex.items.tick(w, dt);
+    // En una partida ajena los objetos del suelo son del anfitrión: no se mueven ni se recogen
+    // aquí (se piden con `Pickup`).
+    if !remote {
+        ex.items.tick(w, dt);
+    }
     if st.dead {
         return;
     }
@@ -127,7 +132,9 @@ pub fn survival_tick(
         );
         return;
     }
-    ex.items.pickup(feet, &mut st.inv, &mut st.xp);
+    if !remote {
+        ex.items.pickup(feet, &mut st.inv, &mut st.xp);
+    }
 }
 
 /// Volver a la vida con todo lleno (la posición la pone quien llama).
@@ -186,10 +193,12 @@ pub fn survival_step(
     mut st: ResMut<PlayerState>,
     mut ex: ResMut<WorldExtras>,
     mut remesh: MessageWriter<RemeshRequest>,
+    net: Res<crate::net_host::NetRole>,
     q: Single<(&Player, &WorldPos)>,
 ) {
     let dt = time.delta_secs();
     let (p, wp) = *q;
+    let remote = net.is_remote();
     let mode = mode.0;
     if !p.flying && !st.dead {
         if p.on_ground || p.in_water.0 {
@@ -206,16 +215,40 @@ pub fn survival_step(
         head_in_water: p.in_water.1,
     };
     let dir = world.dir.clone();
-    load_nearby_regions(&dir, &mut ex, wp.pos);
-    survival_tick(&mut st, &mut ex, &*world, wp.pos, ctx, dt);
-    for (pos, lit) in ex.be.tick_furnaces(dt) {
-        set_block(
-            &mut world,
-            pos,
-            if lit { FURNACE_LIT } else { FURNACE },
-            &mut remesh,
-        );
+    if !remote {
+        load_nearby_regions(&dir, &mut ex, wp.pos);
     }
+    survival_tick(&mut st, &mut ex, &*world, wp.pos, ctx, dt, remote);
+    // Un horno prestado a un cliente lo simula ese cliente: el anfitrión no lo toca.
+    let lent: Vec<(BlockPos, survivalforest_sim::containers::BlockEntity)> = match net.host() {
+        Some(h) => ex
+            .be
+            .0
+            .keys()
+            .copied()
+            .filter(|p| {
+                h.locks
+                    .holder(*p)
+                    .is_some_and(|c| c != crate::net_host::HOST_CONN)
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|p| ex.be.0.remove(&p).map(|e| (p, e)))
+            .collect(),
+        None => Vec::new(),
+    };
+    for (pos, lit) in ex.be.tick_furnaces(dt) {
+        // En remoto el bloque encendido lo decide el anfitrión.
+        if !remote {
+            set_block(
+                &mut world,
+                pos,
+                if lit { FURNACE_LIT } else { FURNACE },
+                &mut remesh,
+            );
+        }
+    }
+    ex.be.0.extend(lent);
 }
 
 // ---------- Vida y clima ----------
@@ -450,11 +483,49 @@ mod tests {
         );
         let feet = DVec3::new(5.5, 61.0, 5.5);
         for _ in 0..(20 * 200) {
-            survival_tick(&mut st, &mut ex, &w, feet, ctx(GameMode::Survival), 0.05);
+            survival_tick(
+                &mut st,
+                &mut ex,
+                &w,
+                feet,
+                ctx(GameMode::Survival),
+                0.05,
+                false,
+            );
         }
         assert!(st.vitals.hunger < 20.0);
         assert_eq!(st.inv.slots.count(item_by_key("coal").unwrap()), 2);
         assert!(ex.items.0.is_empty());
+    }
+
+    #[test]
+    fn remote_tick_leaves_items_to_host() {
+        let w = flat();
+        let mut st = PlayerState::default();
+        let mut ex = WorldExtras::default();
+        ex.items.spawn(
+            DVec3::new(5.5, 61.0, 5.5),
+            ItemStack::new(item_by_key("coal").unwrap(), 2),
+            300.0,
+        );
+        let feet = DVec3::new(5.5, 61.0, 5.5);
+        for _ in 0..100 {
+            survival_tick(
+                &mut st,
+                &mut ex,
+                &w,
+                feet,
+                ctx(GameMode::Survival),
+                0.05,
+                true,
+            );
+        }
+        assert_eq!(
+            ex.items.0.len(),
+            1,
+            "no se recoge aquí: se pide al anfitrión"
+        );
+        assert!(st.inv.slots.is_empty());
     }
 
     #[test]
@@ -469,12 +540,28 @@ mod tests {
         let feet = DVec3::new(5.5, 61.0, 5.5);
         let dmg = land(&mut st, feet.y, false, GameMode::Survival);
         assert!(dmg > 0.0);
-        survival_tick(&mut st, &mut ex, &w, feet, ctx(GameMode::Survival), 0.05);
+        survival_tick(
+            &mut st,
+            &mut ex,
+            &w,
+            feet,
+            ctx(GameMode::Survival),
+            0.05,
+            false,
+        );
         assert!(st.dead);
         assert_eq!(st.death_pos, Some(feet));
         assert!(st.inv.slots.is_empty());
         let n = ex.items.0.len();
-        survival_tick(&mut st, &mut ex, &w, feet, ctx(GameMode::Survival), 0.05);
+        survival_tick(
+            &mut st,
+            &mut ex,
+            &w,
+            feet,
+            ctx(GameMode::Survival),
+            0.05,
+            false,
+        );
         assert_eq!(
             ex.items.0.len(),
             n,
@@ -499,6 +586,7 @@ mod tests {
                 DVec3::new(1.0, 61.0, 1.0),
                 ctx(GameMode::Creative),
                 0.05,
+                false,
             );
         }
         assert_eq!(st.vitals.health, 20.0);

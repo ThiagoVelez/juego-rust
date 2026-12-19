@@ -528,8 +528,10 @@ pub fn update_debug(
     if keys.just_released(KeyCode::F3) && !keys.pressed(KeyCode::KeyT) {
         show.0 = !show.0;
     }
+    // En una partida ajena el clima es del anfitrión: F7 no hace nada.
     if show.0
         && keys.just_pressed(KeyCode::F7)
+        && !world.remote
         && let Some(ex) = ex.as_mut()
     {
         let next = next_sky(ex.weather.sky);

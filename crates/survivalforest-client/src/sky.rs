@@ -80,8 +80,13 @@ pub fn advance_time(mut t: ResMut<GameTime>) {
     t.time.ticks += if t.fast { 100 } else { 1 };
 }
 
-pub fn toggle_fast(keys: Res<ButtonInput<KeyCode>>, mut t: ResMut<GameTime>) {
-    if keys.pressed(KeyCode::F3) && keys.just_pressed(KeyCode::KeyT) {
+pub fn toggle_fast(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut t: ResMut<GameTime>,
+    net: Res<crate::net_host::NetRole>,
+) {
+    // En una partida ajena la hora es del anfitrión.
+    if keys.pressed(KeyCode::F3) && keys.just_pressed(KeyCode::KeyT) && !net.is_remote() {
         t.fast = !t.fast;
     }
 }

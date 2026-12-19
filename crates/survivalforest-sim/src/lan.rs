@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use survivalforest_core::block::BlockId;
 use survivalforest_core::item::ItemId;
-use survivalforest_core::{BlockPos, GameMode};
+use survivalforest_core::{BlockPos, ChunkPos, GameMode};
 use survivalforest_world::ChunkAccess;
 use survivalforest_world::save::{PlayerSave, ron_read, ron_write};
 
@@ -147,6 +148,117 @@ pub fn load_remote(dir: &Path, name: &str) -> Option<PlayerSaveFull> {
     ron_read(&remote_path(dir, name)?).ok()
 }
 
+/// Ediciones que llegan (en `Blocks`) para una columna ya pedida al anfitrión pero aún no
+/// recibida. Se guardan y se aplican al insertarla, para no perder ninguna.
+#[derive(Clone, Debug, Default)]
+pub struct PendingEdits {
+    waiting: HashMap<ChunkPos, Vec<(BlockPos, BlockId)>>,
+}
+
+impl PendingEdits {
+    /// Se pidió la columna `c`: desde ahora sus ediciones se guardan hasta que llegue.
+    pub fn requested(&mut self, c: ChunkPos) {
+        self.waiting.entry(c).or_default();
+    }
+
+    /// `true` si la edición se guardó (su columna está pedida y sin recibir).
+    pub fn edit(&mut self, pos: BlockPos, b: BlockId) -> bool {
+        match self.waiting.get_mut(&pos.chunk()) {
+            Some(v) => {
+                v.retain(|(p, _)| *p != pos);
+                v.push((pos, b));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Llegó la columna: devuelve sus ediciones guardadas y deja de esperarla.
+    pub fn take(&mut self, c: ChunkPos) -> Vec<(BlockPos, BlockId)> {
+        self.waiting.remove(&c).unwrap_or_default()
+    }
+
+    pub fn waiting_count(&self) -> usize {
+        self.waiting.len()
+    }
+
+    pub fn is_waiting(&self, c: ChunkPos) -> bool {
+        self.waiting.contains_key(&c)
+    }
+
+    /// La columna se descargó antes de llegar: se olvida.
+    pub fn forget(&mut self, c: ChunkPos) {
+        self.waiting.remove(&c);
+    }
+}
+
+/// Algo que se puede mezclar entre dos instantáneas.
+pub trait Lerp: Clone {
+    fn lerp(&self, o: &Self, t: f64) -> Self;
+}
+
+impl Lerp for DVec3 {
+    fn lerp(&self, o: &Self, t: f64) -> Self {
+        DVec3::lerp(*self, *o, t)
+    }
+}
+
+/// Retraso con el que se dibujan las cosas remotas, en segundos.
+pub const INTERP_DELAY: f64 = 0.1;
+const INTERP_KEEP: usize = 8;
+
+/// Interpolación entre instantáneas, dibujando 100 ms en el pasado.
+#[derive(Clone, Debug)]
+pub struct Interp<T> {
+    snaps: std::collections::VecDeque<(f64, T)>,
+}
+
+impl<T> Default for Interp<T> {
+    fn default() -> Self {
+        Interp {
+            snaps: std::collections::VecDeque::new(),
+        }
+    }
+}
+
+impl<T: Lerp> Interp<T> {
+    pub fn push(&mut self, t: f64, v: T) {
+        if self.snaps.back().is_some_and(|(last, _)| t < *last) {
+            return;
+        }
+        self.snaps.push_back((t, v));
+        while self.snaps.len() > INTERP_KEEP {
+            self.snaps.pop_front();
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.snaps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.snaps.is_empty()
+    }
+
+    /// Valor en `now - 0,1 s`. Antes de la primera instantánea, la primera; después de la
+    /// última, la última.
+    pub fn sample(&self, now: f64) -> Option<T> {
+        let t = now - INTERP_DELAY;
+        let (t0, first) = self.snaps.front()?;
+        if t <= *t0 {
+            return Some(first.clone());
+        }
+        for w in self.snaps.iter().collect::<Vec<_>>().windows(2) {
+            let ((ta, a), (tb, b)) = (w[0], w[1]);
+            if t <= *tb {
+                let span = (tb - ta).max(1e-9);
+                return Some(a.lerp(b, ((t - ta) / span).clamp(0.0, 1.0)));
+            }
+        }
+        self.snaps.back().map(|(_, v)| v.clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,9 +267,9 @@ mod tests {
     use crate::persist::SurvivalSave;
     use crate::testworld::{flat, put};
     use glam::DVec3;
-    use survivalforest_core::BlockPos;
-    use survivalforest_core::block::STONE;
+    use survivalforest_core::block::{AIR, STONE};
     use survivalforest_core::item::item_by_key;
+    use survivalforest_core::{BlockPos, ChunkPos};
     use survivalforest_world::save::PlayerSave;
 
     #[test]
@@ -236,6 +348,59 @@ mod tests {
         assert_eq!(pickup(&mut g, id, DVec3::new(5.0, 61.0, 1.0)), None);
         assert_eq!(g.0.len(), 1, "sigue en el suelo");
         assert_eq!(pickup(&mut g, id + 999, DVec3::new(1.0, 61.0, 1.0)), None);
+    }
+
+    #[test]
+    fn edit_before_column_is_kept() {
+        let mut pe = PendingEdits::default();
+        let c = ChunkPos::new(2, -1);
+        pe.requested(c);
+        let a = BlockPos::new(33, 70, -5);
+        let b = BlockPos::new(34, 71, -6);
+        assert!(pe.edit(a, STONE));
+        assert!(pe.edit(b, AIR));
+        assert!(pe.edit(a, AIR), "la última edición del mismo bloque manda");
+        let got = pe.take(c);
+        assert_eq!(got, vec![(b, AIR), (a, AIR)]);
+        assert!(pe.take(c).is_empty(), "solo se entregan una vez");
+    }
+
+    #[test]
+    fn edit_after_column_not_buffered() {
+        let mut pe = PendingEdits::default();
+        let c = ChunkPos::new(0, 0);
+        pe.requested(c);
+        assert!(pe.take(c).is_empty());
+        assert!(
+            !pe.edit(BlockPos::new(1, 70, 1), STONE),
+            "ya recibida: se aplica directo"
+        );
+        assert!(
+            !pe.edit(BlockPos::new(500, 70, 1), STONE),
+            "columna no pedida: se ignora"
+        );
+    }
+
+    #[test]
+    fn interp_between_snapshots() {
+        let mut i = Interp::default();
+        assert_eq!(i.sample(1.0), None);
+        i.push(1.0, DVec3::ZERO);
+        i.push(1.1, DVec3::new(10.0, 0.0, 0.0));
+        let v = i.sample(1.15).unwrap();
+        assert!((v.x - 5.0).abs() < 1e-9, "{v}");
+        let v = i.sample(1.05).unwrap();
+        assert_eq!(v, DVec3::ZERO, "antes de la primera se queda en la primera");
+    }
+
+    #[test]
+    fn interp_holds_last() {
+        let mut i = Interp::default();
+        for k in 0..20 {
+            i.push(k as f64 * 0.1, DVec3::new(k as f64, 0.0, 0.0));
+        }
+        assert_eq!(i.sample(50.0), Some(DVec3::new(19.0, 0.0, 0.0)));
+        assert!(i.len() <= 8, "guarda pocas instantáneas");
     }
 
     #[test]

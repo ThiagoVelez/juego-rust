@@ -21,7 +21,6 @@ pub fn block_from_u16(v: u16) -> Option<BlockId> {
     ((v as usize) < blocks().len()).then_some(BlockId(v))
 }
 
-#[allow(dead_code)] // lo usa el cliente remoto (tarea 8)
 pub fn kind_from_u16(v: u16) -> Option<MobKind> {
     ((v as usize) < mob_kinds().len()).then_some(MobKind(v))
 }
@@ -50,7 +49,6 @@ pub fn sky_to_u8(s: Sky) -> u8 {
     }
 }
 
-#[allow(dead_code)] // lo usa el cliente remoto (tarea 8)
 pub fn sky_from_u8(v: u8) -> Sky {
     match v {
         1 => Sky::Rain,
@@ -66,7 +64,6 @@ pub fn mode_to_u8(m: GameMode) -> u8 {
     }
 }
 
-#[allow(dead_code)] // lo usa el cliente remoto (tarea 8)
 pub fn mode_from_u8(v: u8) -> GameMode {
     if v == 1 {
         GameMode::Creative
@@ -87,7 +84,6 @@ pub fn sfx_to_u16(s: Sfx) -> u16 {
     }
 }
 
-#[allow(dead_code)] // lo usa el cliente remoto (tarea 8)
 pub fn sfx_from_u16(v: u16) -> Option<Sfx> {
     Some(match v {
         0 => Sfx::PlayerHurt,

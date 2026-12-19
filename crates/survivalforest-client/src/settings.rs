@@ -33,15 +33,16 @@ pub fn default_name() -> String {
     format!("Jugador{:03}", n % 1000)
 }
 
-/// Un nombre de jugador válido: sin espacios a los lados, letras, cifras, espacio, `_` o `-`,
-/// y de 1 a 16 caracteres.
-pub fn clean_name(s: &str) -> Option<String> {
-    let t = s.trim();
-    let ok = !t.is_empty()
-        && t.chars().count() <= MAX_NAME
-        && t.chars()
-            .all(|c| c.is_alphanumeric() || c == ' ' || c == '_' || c == '-');
-    ok.then(|| t.to_string())
+/// Nombre de jugador usable: solo letras, cifras, espacio, `_` y `-`, sin espacios a los lados
+/// y de hasta 16 caracteres. Si no queda nada, uno al azar.
+pub fn valid_name(s: &str) -> String {
+    let kept: String = s
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '_' || *c == '-')
+        .collect();
+    let t: String = kept.trim().chars().take(MAX_NAME).collect();
+    let t = t.trim_end().to_string();
+    if t.is_empty() { default_name() } else { t }
 }
 
 fn yes() -> bool {
@@ -72,9 +73,7 @@ impl Settings {
         self.fov = self.fov.clamp(60.0, 110.0);
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
         self.volume = self.volume.clamp(0.0, 1.0);
-        if clean_name(&self.player_name).is_none() {
-            self.player_name = default_name();
-        }
+        self.player_name = valid_name(&self.player_name);
         self
     }
 
@@ -171,11 +170,23 @@ mod tests {
     }
 
     #[test]
-    fn player_names_checked() {
-        assert_eq!(clean_name(" Ana "), Some("Ana".into()));
-        assert_eq!(clean_name(""), None);
-        assert_eq!(clean_name("abcdefghijklmnopq"), None, "17 caracteres");
-        assert_eq!(clean_name("../x"), None);
-        assert_eq!(clean_name("Ñoño_2"), Some("Ñoño_2".into()));
+    fn name_trimmed_16() {
+        assert_eq!(valid_name(" Ana "), "Ana");
+        assert_eq!(valid_name("abcdefghijklmnopqrst"), "abcdefghijklmnop");
+        assert_eq!(valid_name("../A\tna/"), "Ana");
+        assert_eq!(valid_name("Ñoño_2"), "Ñoño_2");
+        assert!(
+            valid_name("  ").starts_with("Jugador"),
+            "vacío: uno al azar"
+        );
+    }
+
+    #[test]
+    fn old_settings_get_a_name() {
+        let s: Settings =
+            ron::from_str("(view_distance: 8, fov: 70.0, sensitivity: 1.0, language: \"es\")")
+                .unwrap();
+        assert_eq!(valid_name(&s.player_name), s.player_name);
+        assert!(s.player_name.starts_with("Jugador"));
     }
 }

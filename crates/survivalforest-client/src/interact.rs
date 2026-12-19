@@ -13,6 +13,7 @@ use survivalforest_core::block::{
 use survivalforest_core::item::{attack_damage, item, item_for_block};
 use survivalforest_core::tuning::tuning;
 use survivalforest_core::{BlockPos, GameMode};
+use survivalforest_net::proto::ToHost;
 use survivalforest_sim::drops::scatter;
 use survivalforest_sim::edit::{can_break, can_place};
 use survivalforest_sim::inventory::{HOTBAR_SLOTS, ItemStack};
@@ -125,6 +126,7 @@ fn pos_seed(p: BlockPos, t: f32) -> u64 {
 }
 
 /// Rompe el bloque: objetos, experiencia, desgaste y contenido de baúles y hornos.
+#[allow(clippy::too_many_arguments)]
 fn finish_break(
     world: &mut World,
     remesh: &mut MessageWriter<RemeshRequest>,
@@ -134,7 +136,18 @@ fn finish_break(
     pos: BlockPos,
     b: BlockId,
     seed: u64,
+    net: &crate::net_host::NetRole,
 ) {
+    // En una partida ajena se quita en la copia al instante y se avisa al anfitrión, que
+    // suelta lo que dé el bloque (y corrige con `Blocks` si no era válido).
+    if let Some(r) = net.remote() {
+        if mode == GameMode::Survival {
+            wear_tool(st.inv.held_mut(), b);
+        }
+        set_block(world, pos, AIR, remesh);
+        r.send(ToHost::Break([pos.x, pos.y, pos.z]));
+        return;
+    }
     let held = st.inv.held().cloned();
     let (drops, xp) = drops_for(b, held.as_ref(), mode, seed);
     if mode == GameMode::Survival {
@@ -149,8 +162,8 @@ fn finish_break(
 #[allow(clippy::too_many_arguments)]
 pub fn edit_blocks(
     time: Res<Time>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
+    (mouse, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
+    mut net: ResMut<crate::net_host::NetRole>,
     cursor: Single<&CursorOptions>,
     target: Res<Target>,
     mode: Res<Mode>,
@@ -192,6 +205,16 @@ pub fn edit_blocks(
         if mouse.just_pressed(MouseButton::Left) && now - *last_attack >= tuning().hit_cooldown {
             *last_attack = now;
             let held = st.inv.held().map(|h| h.item);
+            // En una partida ajena el golpe lo da el anfitrión.
+            if let Some(r) = net.remote() {
+                r.send(ToHost::Attack(id, held.map(|h| h.0)));
+                if mode == GameMode::Survival {
+                    let slot = st.inv.selected as usize;
+                    attack_wear(&mut st.inv, slot);
+                }
+                st.breaking = None;
+                return;
+            }
             let ev = ex.mobs.hit(id, attack_damage(held), eye, 0);
             if mode == GameMode::Survival && !ev.is_empty() {
                 let slot = st.inv.selected as usize;
@@ -212,6 +235,14 @@ pub fn edit_blocks(
                 sound_out.write(snd);
             }
             st.breaking = None;
+            return;
+        }
+        if mouse.just_pressed(MouseButton::Right)
+            && let Some(h) = st.inv.held().map(|h| h.item)
+            && let Some(r) = net.remote()
+        {
+            // Se gasta al confirmar el anfitrión (`Fed`).
+            r.send(ToHost::Feed(id, h.0));
             return;
         }
         if mouse.just_pressed(MouseButton::Right)
@@ -282,6 +313,7 @@ pub fn edit_blocks(
                     hit.block,
                     b,
                     0,
+                    &net,
                 );
             }
             return;
@@ -302,6 +334,7 @@ pub fn edit_blocks(
                 hit.block,
                 b,
                 seed,
+                &net,
             );
         } else {
             st.breaking = Some((hit.block, t));
@@ -315,6 +348,20 @@ pub fn edit_blocks(
     // Usar un bloque con pantalla (Mayús pone un bloque encima en vez de abrirlo).
     let b = world.block_at_pos(hit.block).unwrap_or(AIR);
     if is_station(b) && !keys.pressed(KeyCode::ShiftLeft) {
+        // Baúles y hornos ajenos se piden prestados al anfitrión.
+        if let Some(r) = net.remote_mut()
+            && matches!(b, CHEST | FURNACE | FURNACE_LIT)
+        {
+            if r.waiting_box.is_none() && r.open_box.is_none() {
+                r.waiting_box = Some(hit.block);
+                r.send(ToHost::OpenContainer([
+                    hit.block.x,
+                    hit.block.y,
+                    hit.block.z,
+                ]));
+            }
+            return;
+        }
         open.0 = Some((b, hit.block));
         return;
     }
@@ -326,7 +373,11 @@ pub fn edit_blocks(
     if can_place(&*world, pos, &Aabb::player(wp.pos)).is_ok()
         && set_block(&mut world, pos, place, &mut remesh)
     {
-        ex.be.on_placed(pos, place);
+        if let Some(r) = net.remote() {
+            r.send(ToHost::Place([pos.x, pos.y, pos.z], place.0));
+        } else {
+            ex.be.on_placed(pos, place);
+        }
         if mode == GameMode::Survival {
             let h = st.inv.held_mut();
             if let Some(s) = h {
