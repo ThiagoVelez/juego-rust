@@ -2,7 +2,17 @@
 
 Juego de supervivencia y construcción en un mundo de bloques, enorme y procedural, escrito al 100 % en Rust con [Bevy](https://bevy.org). Es el primer juego del apartado **Games** de CoffeeWorks.
 
-> Estado: **etapa 2 de 5** (supervivencia), versión 0.2.0. Criaturas y clima llegan en la etapa 3; minimapa, panel de información, lista de recetas y LAN en la 4; integración con el Launcher, TexturePacks, Shaders y Mods en la 5. El diseño completo está en [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-12-juego-de-bloques-design.md).
+> Estado: **etapa 3 de 5** (vida y clima), versión 0.3.0. Minimapa, panel de información, lista de recetas y LAN en la 4; integración con el Launcher, TexturePacks, Shaders y Mods en la 5. El diseño completo está en [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-12-juego-de-bloques-design.md).
+
+## Qué hay en la etapa 3 (vida y clima)
+
+- **12 criaturas** hechas de bloques y pintadas por código: vaca de páramo, gallina, cabra, guacamaya y tortuga (pacíficas); oso de anteojos, jaguar y abejas (neutrales: atacan si se les molesta); y de noche el fantasma, el wendigo, el espanto del cafetal y la araña gigante (hostiles). Cada una aparece en sus biomas, de día o de noche, según la luz.
+- **Comportamiento**: pasean, huyen al ser golpeadas, buscan camino alrededor de obstáculos, vuelan, nadan o trepan paredes según la especie. Las pacíficas se crían dándoles su comida y las crías crecen con el tiempo.
+- **Combate**: clic izquierdo golpea a la criatura que miras; el machete y las herramientas hacen más daño y empujan. Al morir sueltan carne, cuero, plumas, miel o trofeos (la carne se asa en el horno). En creativo no aparecen criaturas hostiles.
+- **Clima**: días despejados, lluvia y tormentas con rayos que pueden prender fuego. El **fuego** se extiende por la madera y las hojas y la lluvia lo apaga. Niebla en las montañas altas.
+- **Veredas**: pequeños caseríos en la montaña cafetera, la sabana y el valle de guaduales, con casas, caminos y un baúl con botín. Colmenas en algunos árboles de selva y montaña.
+- **Sonidos** sintetizados por código (voces de las criaturas, golpes, lluvia, truenos, fuego) y volumen en Ajustes.
+- Los mundos de la etapa 2 se abren sin perder nada; las zonas nuevas que se exploren pueden traer veredas.
 
 ## Qué hay en la etapa 2 (supervivencia)
 
@@ -43,7 +53,10 @@ Juego de supervivencia y construcción en un mundo de bloques, enorme y procedur
 | Q / Ctrl+Q | Tirar uno / tirar la pila |
 | En las pantallas | Clic: tomar o dejar · clic derecho: la mitad o uno · Shift+clic: mover entre partes |
 | Esc | Cerrar la pantalla abierta o pausa |
-| F3 | Información (posición, bioma, FPS, hora) |
+| Clic izquierdo sobre una criatura | Golpear |
+| Clic derecho sobre una criatura | Darle comida (cría) |
+| F3 | Información (posición, bioma, FPS, hora, criaturas, clima) |
+| F3 + F7 | Cambiar el clima (despejado, lluvia, tormenta) |
 | F3 + T | Tiempo ×100 |
 
 ## Compilar y jugar

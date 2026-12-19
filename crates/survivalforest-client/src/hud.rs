@@ -11,7 +11,9 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use survivalforest_core::item::{ItemId, items};
+use survivalforest_core::mob::Category;
 use survivalforest_core::{BlockPos, GameMode};
+use survivalforest_sim::weather::Sky;
 
 /// Iconos del HUD por nombre (ver `icons::HUD_ICONS`).
 #[derive(Resource)]
@@ -521,9 +523,17 @@ pub fn update_debug(
     gt: Res<GameTime>,
     player: Single<&WorldPos, With<Player>>,
     mut q: Single<(&mut Text, &mut BackgroundColor), With<DebugText>>,
+    mut ex: Option<ResMut<crate::survival::WorldExtras>>,
 ) {
     if keys.just_released(KeyCode::F3) && !keys.pressed(KeyCode::KeyT) {
         show.0 = !show.0;
+    }
+    if show.0
+        && keys.just_pressed(KeyCode::F7)
+        && let Some(ex) = ex.as_mut()
+    {
+        let next = next_sky(ex.weather.sky);
+        ex.weather.set(next);
     }
     let (ref mut text, ref mut bg) = *q;
     if !show.0 {
@@ -538,8 +548,9 @@ pub fn update_debug(
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|d| d.smoothed())
         .unwrap_or(0.0);
+    let life = ex.as_deref().map(life_line).unwrap_or_default();
     text.0 = format!(
-        "SurvivalForest - etapa 2\nFPS: {fps:.0}\nXYZ: {:.2} / {:.2} / {:.2}\nChunk: {} {}\nBioma: {}\nChunks cargados: {} - mallados: {}\nHora: {}{}",
+        "SurvivalForest - etapa 3\nFPS: {fps:.0}\nXYZ: {:.2} / {:.2} / {:.2}\nChunk: {} {}\nBioma: {}\nChunks cargados: {} - mallados: {}\nHora: {}{}{life}",
         p.x,
         p.y,
         p.z,
@@ -554,9 +565,52 @@ pub fn update_debug(
     bg.0 = Color::srgba(0.0, 0.0, 0.0, 0.45);
 }
 
+/// Orden en que F7 recorre el clima en el modo de depuración.
+pub fn next_sky(s: Sky) -> Sky {
+    match s {
+        Sky::Clear => Sky::Rain,
+        Sky::Rain => Sky::Storm,
+        Sky::Storm => Sky::Clear,
+    }
+}
+
+fn sky_es(s: Sky) -> &'static str {
+    match s {
+        Sky::Clear => "despejado",
+        Sky::Rain => "lluvia",
+        Sky::Storm => "tormenta",
+    }
+}
+
+/// Criaturas cargadas por categoría y clima, para la pantalla F3.
+fn life_line(ex: &crate::survival::WorldExtras) -> String {
+    let mut n = [0usize; 3];
+    for m in &ex.mobs.list {
+        n[match m.def().category {
+            Category::Passive => 0,
+            Category::Neutral => 1,
+            Category::Hostile => 2,
+        }] += 1;
+    }
+    format!(
+        "\nCriaturas: {} pacíficas - {} neutrales - {} hostiles\nClima: {} (F7 cambia)",
+        n[0],
+        n[1],
+        n[2],
+        sky_es(ex.weather.sky)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f7_cycles_weather() {
+        assert_eq!(next_sky(Sky::Clear), Sky::Rain);
+        assert_eq!(next_sky(Sky::Rain), Sky::Storm);
+        assert_eq!(next_sky(Sky::Storm), Sky::Clear);
+    }
 
     #[test]
     fn clock_starts_at_dawn() {
