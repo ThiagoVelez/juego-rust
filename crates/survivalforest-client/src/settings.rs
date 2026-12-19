@@ -14,6 +14,39 @@ pub struct Settings {
     /// Volumen general (0..=1).
     #[serde(default = "default_volume")]
     pub volume: f32,
+    /// Panel «qué estoy mirando».
+    #[serde(default = "yes")]
+    pub info_panel: bool,
+    /// Nombre en las partidas LAN (hasta 16 caracteres).
+    #[serde(default = "default_name")]
+    pub player_name: String,
+}
+
+pub const MAX_NAME: usize = 16;
+
+/// «Jugador» y tres cifras al azar (se guardan con los ajustes).
+pub fn default_name() -> String {
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() ^ d.as_secs() as u32)
+        .unwrap_or(0);
+    format!("Jugador{:03}", n % 1000)
+}
+
+/// Nombre de jugador usable: solo letras, cifras, espacio, `_` y `-`, sin espacios a los lados
+/// y de hasta 16 caracteres. Si no queda nada, uno al azar.
+pub fn valid_name(s: &str) -> String {
+    let kept: String = s
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '_' || *c == '-')
+        .collect();
+    let t: String = kept.trim().chars().take(MAX_NAME).collect();
+    let t = t.trim_end().to_string();
+    if t.is_empty() { default_name() } else { t }
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn default_volume() -> f32 {
@@ -28,6 +61,8 @@ impl Default for Settings {
             sensitivity: 1.0,
             language: "es".into(),
             volume: default_volume(),
+            info_panel: true,
+            player_name: default_name(),
         }
     }
 }
@@ -38,6 +73,7 @@ impl Settings {
         self.fov = self.fov.clamp(60.0, 110.0);
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
         self.volume = self.volume.clamp(0.0, 1.0);
+        self.player_name = valid_name(&self.player_name);
         self
     }
 
@@ -108,12 +144,18 @@ mod tests {
             sensitivity: -1.0,
             language: "es".into(),
             volume: 3.0,
+            info_panel: true,
+            player_name: "  ".into(),
         }
         .clamped();
         assert_eq!(s.volume, 1.0);
         assert_eq!(s.view_distance, 32);
         assert_eq!(s.fov, 110.0);
         assert!(s.sensitivity >= 0.1);
+        assert!(
+            s.player_name.starts_with("Jugador"),
+            "un nombre vacío se cambia"
+        );
         assert_eq!(Settings::default().view_distance, 12);
     }
 
@@ -123,5 +165,28 @@ mod tests {
             ron::from_str("(view_distance: 10, fov: 80.0, sensitivity: 1.0, language: \"es\")")
                 .unwrap();
         assert_eq!(s.volume, 0.8);
+        assert!(s.info_panel, "los ajustes viejos traen el panel encendido");
+        assert!(s.player_name.starts_with("Jugador") && s.player_name.chars().count() == 10);
+    }
+
+    #[test]
+    fn name_trimmed_16() {
+        assert_eq!(valid_name(" Ana "), "Ana");
+        assert_eq!(valid_name("abcdefghijklmnopqrst"), "abcdefghijklmnop");
+        assert_eq!(valid_name("../A\tna/"), "Ana");
+        assert_eq!(valid_name("Ñoño_2"), "Ñoño_2");
+        assert!(
+            valid_name("  ").starts_with("Jugador"),
+            "vacío: uno al azar"
+        );
+    }
+
+    #[test]
+    fn old_settings_get_a_name() {
+        let s: Settings =
+            ron::from_str("(view_distance: 8, fov: 70.0, sensitivity: 1.0, language: \"es\")")
+                .unwrap();
+        assert_eq!(valid_name(&s.player_name), s.player_name);
+        assert!(s.player_name.starts_with("Jugador"));
     }
 }

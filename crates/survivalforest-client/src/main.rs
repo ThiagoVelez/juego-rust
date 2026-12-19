@@ -12,14 +12,23 @@ mod drops_view;
 mod hud;
 mod icons;
 mod interact;
+mod look_view;
+mod map_tiles;
+mod map_view;
 mod menu;
 mod mobs_view;
+mod net_host;
+mod net_remote;
+mod net_wire;
 mod player;
+mod players_view;
+mod recipes_view;
 mod render;
 mod screens;
 mod session;
 mod settings;
 mod sky;
+mod smoke_lan;
 mod streaming;
 mod survival;
 mod textures;
@@ -52,11 +61,14 @@ fn main() {
         }
         return;
     }
-    let smoke = std::env::args().any(|a| a == "--smoke").then(|| {
-        arg_after("--smoke")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(20.0)
-    });
+    let smoke = std::env::args()
+        .any(|a| a == "--smoke" || a == "--smoke-lan")
+        .then(|| {
+            arg_after("--smoke")
+                .or_else(|| arg_after("--smoke-lan"))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(20.0)
+        });
     let settings = Settings::load();
     let mut app = App::new();
     app.add_plugins(
@@ -87,6 +99,7 @@ fn main() {
     .insert_resource(settings)
     .insert_resource(Time::<Fixed>::from_hz(20.0))
     .init_resource::<FloatingOrigin>()
+    .init_resource::<players_view::OtherPlayers>()
     .init_resource::<Streaming>()
     .init_resource::<sky::GameTime>()
     .init_resource::<player::MoveInput>()
@@ -100,12 +113,21 @@ fn main() {
     .init_resource::<menu::UiAction>()
     .init_resource::<menu::CreateForm>()
     .init_resource::<hud::ShowDebug>()
+    .init_resource::<recipes_view::RecipeBrowser>()
+    .init_resource::<map_view::MapState>()
+    .init_resource::<net_host::NetRole>()
+    .init_resource::<net_remote::LanBrowser>()
+    .init_resource::<net_host::LanRequest>()
+    .init_resource::<net_host::Notices>()
+    .init_resource::<streaming::ExtraFoci>()
     .add_message::<RemeshRequest>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
     .add_systems(
         OnEnter(AppState::Menu),
         (
+            map_view::save_and_drop,
+            net_host::close_lan_on_leave,
             session::leave_world.run_if(resource_exists::<World>),
             drops_view::despawn_drops,
             mobs_view::despawn_mobs,
@@ -119,17 +141,34 @@ fn main() {
     )
     .add_systems(
         OnEnter(AppState::Loading),
-        (session::enter_world, menu::on_enter_loading),
+        (
+            session::enter_world.run_if(resource_exists::<session::PendingWorld>),
+            session::enter_remote.run_if(resource_exists::<net_remote::PendingRemote>),
+            menu::on_enter_loading,
+        ),
     )
     .add_systems(
         OnEnter(AppState::InGame),
         (
             menu::on_enter_game,
             hud::spawn_hud,
+            look_view::spawn_look,
+            (
+                open_map.run_if(not(resource_exists::<map_view::MapData>)),
+                map_view::spawn_minimap,
+            )
+                .chain(),
             weather_view::spawn_weather.run_if(not(resource_exists::<weather_view::WeatherAssets>)),
         ),
     )
-    .add_systems(OnExit(AppState::InGame), hud::despawn_hud)
+    .add_systems(
+        OnExit(AppState::InGame),
+        (
+            hud::despawn_hud,
+            look_view::despawn_look,
+            map_view::despawn_minimap,
+        ),
+    )
     .add_systems(OnEnter(AppState::Paused), menu::on_enter_pause)
     // Simulación (solo jugando)
     .add_systems(
@@ -137,11 +176,35 @@ fn main() {
         (
             player::physics_step,
             survival::survival_step,
-            survival::life_step,
+            // En una partida ajena el mundo (criaturas, fuego, clima) lo mueve el anfitrión.
+            survival::life_step.run_if(|n: Res<net_host::NetRole>| !n.is_remote()),
+            net_host::host_step,
             sky::advance_time,
         )
             .chain()
-            .run_if(in_state(AppState::InGame)),
+            // Con la LAN abierta el mundo sigue en marcha aunque el anfitrión esté en pausa.
+            .run_if(net_host::sim_running),
+    )
+    // El cliente LAN habla con el anfitrión también durante la carga (pide las columnas).
+    .add_systems(
+        FixedUpdate,
+        net_remote::remote_step
+            .after(survival::survival_step)
+            .before(survival::life_step)
+            .run_if(net_remote::remote_running),
+    )
+    .add_systems(
+        Update,
+        (
+            net_host::lan_requests.run_if(resource_exists::<World>),
+            net_host::tick_notices,
+            net_remote::browse_lan,
+            net_remote::interp_remote,
+            players_view::show_notices,
+            (players_view::collect_others, players_view::sync_players)
+                .chain()
+                .run_if(players_view::in_world),
+        ),
     )
     // Menús
     .add_systems(
@@ -197,14 +260,45 @@ fn main() {
     )
     .add_systems(
         Update,
+        (
+            recipes_view::type_into_search,
+            recipes_view::build_recipes,
+            look_view::update_look,
+        )
+            .chain()
+            .after(screens::refresh_screen)
+            .before(player::place_camera)
+            .run_if(in_state(AppState::InGame)),
+    )
+    .add_systems(
+        Update,
+        (
+            map_view::update_tiles,
+            map_view::marker_keys,
+            map_view::toggle_map,
+            map_view::type_marker_name,
+            map_view::build_map,
+            map_view::update_big_map,
+            map_view::build_dialog,
+            map_view::update_minimap,
+            map_view::autosave_map,
+        )
+            .chain()
+            .after(screens::refresh_screen)
+            .before(player::place_camera)
+            .run_if(in_state(AppState::InGame)),
+    )
+    .add_systems(
+        Update,
         session::toggle_pause
             .after(screens::open_screens)
+            .after(map_view::toggle_map)
             .run_if(|s: Res<State<AppState>>| {
                 matches!(s.get(), AppState::InGame | AppState::Paused)
             }),
     )
     .add_systems(Update, sky::apply_time)
-    .add_systems(Last, session::save_on_exit);
+    .add_systems(Last, (session::save_on_exit, map_view::save_on_exit));
     // Fuente con tildes y eñes (Nunito, licencia OFL) en lugar de la de Bevy.
     app.world_mut()
         .resource_mut::<Assets<bevy::text::Font>>()
@@ -221,11 +315,26 @@ fn main() {
             OnEnter(AppState::InGame),
             audio::spawn_loops.run_if(|q: Query<(), With<audio::WeatherLoop>>| q.is_empty()),
         )
-        .add_systems(OnEnter(AppState::Menu), audio::despawn_loops);
+        .add_systems(
+            OnEnter(AppState::Menu),
+            (audio::despawn_loops, players_view::despawn_players),
+        );
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)
-            .add_systems(Update, (shot_setup, smoke_test));
+            .add_systems(
+                Update,
+                (
+                    shot_setup,
+                    shot_recipe,
+                    shot_mobs,
+                    shot_map,
+                    smoke_open_lan,
+                    smoke_lan::start_fake_client.run_if(smoke_lan::enabled),
+                    smoke_test,
+                ),
+            )
+            .init_resource::<smoke_lan::FakeClient>();
     }
     app.run();
 }
@@ -246,8 +355,21 @@ fn assets_dir() -> String {
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into()
 }
 
-/// Prueba de arranque: mundo nuevo en una carpeta temporal (semilla fija).
-fn smoke_start(mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
+/// Prueba de arranque: mundo nuevo en una carpeta temporal (semilla fija). Con
+/// `--join <ip>` entra en esa partida LAN (con `--name <nombre>`).
+fn smoke_start(
+    mut commands: Commands,
+    mut next: ResMut<NextState<AppState>>,
+    mut browser: ResMut<net_remote::LanBrowser>,
+    settings: Res<Settings>,
+) {
+    if let Some(addr) = arg_after("--join").and_then(|a| net_remote::parse_addr(&a)) {
+        let name = arg_after("--name")
+            .map(|n| settings::valid_name(&n))
+            .unwrap_or_else(|| settings.player_name.clone());
+        browser.connect(addr, name);
+        return;
+    }
     let root = std::env::temp_dir().join(format!("survivalforest-smoke-{}", std::process::id()));
     let mode = if std::env::args().any(|a| a == "--creative") {
         GameMode::Creative
@@ -375,6 +497,7 @@ fn smoke_test(
     mut taken: Local<bool>,
     mut wait: Local<f32>,
     mut exit: MessageWriter<AppExit>,
+    (net, fake): (Res<net_host::NetRole>, Res<smoke_lan::FakeClient>),
 ) {
     let t = time.elapsed_secs();
     if !*taken && t >= smoke.0 {
@@ -383,18 +506,196 @@ fn smoke_test(
             state.get(),
             st.meshed
         );
+        if smoke_lan::enabled() {
+            info!(
+                "Prueba LAN: cliente falso dentro {}, bloque roto {}, jugadores {}",
+                fake.joined.load(std::sync::atomic::Ordering::Relaxed),
+                fake.broke.load(std::sync::atomic::Ordering::Relaxed),
+                net.host().map(|h| h.players()).unwrap_or(1)
+            );
+        }
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk("smoke.png"));
+            .observe(save_to_disk(
+                arg_after("--shot-file").unwrap_or_else(|| "smoke.png".into()),
+            ));
         *taken = true;
         *wait = t;
     }
     if *taken && t > *wait + 3.0 {
-        let ok = st.meshed > 0 && *state.get() == AppState::InGame;
+        let ok = st.meshed > 0
+            && *state.get() == AppState::InGame
+            && (!smoke_lan::enabled() || smoke_lan::ok(&net, &fake));
         exit.write(if ok {
             AppExit::Success
         } else {
             AppExit::error()
         });
     }
+}
+
+/// Depuración: `--lan` abre el mundo de la prueba de humo a la LAN al empezar a jugar.
+fn smoke_open_lan(
+    state: Res<State<AppState>>,
+    mut lan: ResMut<net_host::LanRequest>,
+    mut done: Local<bool>,
+) {
+    let open = std::env::args().any(|a| a == "--lan") || smoke_lan::enabled();
+    if !*done && *state.get() == AppState::InGame && open {
+        *done = true;
+        lan.0 = Some(true);
+    }
+}
+
+/// Depuración: `--shot-receta <clave>` abre la columna de recetas en ese objeto.
+use survivalforest_core::item::item_by_key;
+fn shot_recipe(mut rb: ResMut<recipes_view::RecipeBrowser>, mut done: Local<bool>) {
+    if *done {
+        return;
+    }
+    *done = true;
+    if let Some(id) = arg_after("--shot-receta").and_then(|k| item_by_key(&k)) {
+        rb.open(id);
+    }
+}
+
+/// Depuración: `--shot-screen criaturas` pone las 12 criaturas en fila sobre una plataforma.
+#[allow(clippy::too_many_arguments)]
+fn shot_mobs(
+    time: Res<Time>,
+    smoke: Res<Smoke>,
+    state: Res<State<AppState>>,
+    world: Option<ResMut<streaming::World>>,
+    ex: Option<ResMut<survival::WorldExtras>>,
+    mut remesh: MessageWriter<streaming::RemeshRequest>,
+    mut q: Query<(&mut player::Player, &mut player::WorldPos)>,
+    mut done: Local<u8>,
+    mut base0: Local<Option<survivalforest_core::BlockPos>>,
+) {
+    if arg_after("--shot-screen").as_deref() != Some("criaturas") {
+        return;
+    }
+    let (Some(mut world), Some(mut ex)) = (world, ex) else {
+        return;
+    };
+    if *state.get() != AppState::InGame || time.elapsed_secs() < smoke.0 - 6.0 {
+        return;
+    }
+    let Ok((mut p, mut wp)) = q.single_mut() else {
+        return;
+    };
+    use bevy::math::DVec3;
+    use survivalforest_core::BlockPos;
+    let base = *base0.get_or_insert(BlockPos::new(
+        wp.pos.x.floor() as i32,
+        wp.pos.y.floor() as i32 + 14,
+        wp.pos.z.floor() as i32,
+    ));
+    // Mantener al jugador quieto mirando la fila.
+    let eye = DVec3::new(
+        base.x as f64 + 0.5,
+        base.y as f64 + 2.6,
+        base.z as f64 + 10.5,
+    );
+    wp.pos = eye;
+    wp.prev = eye;
+    p.vel = DVec3::ZERO;
+    p.flying = true;
+    p.yaw = 0.0;
+    p.pitch = -0.22;
+    if *done == 0 {
+        *done = 1;
+        for dx in -16..=16 {
+            for dz in -12..=6 {
+                let b = BlockPos::new(base.x + dx, base.y, base.z + dz);
+                streaming::set_block(
+                    &mut world,
+                    b,
+                    survivalforest_core::block::GRASS,
+                    &mut remesh,
+                );
+                for dy in 1..10 {
+                    let a = BlockPos::new(base.x + dx, base.y + dy, base.z + dz);
+                    streaming::set_block(
+                        &mut world,
+                        a,
+                        survivalforest_core::block::AIR,
+                        &mut remesh,
+                    );
+                }
+            }
+        }
+    }
+    if *done == 1 && time.elapsed_secs() >= smoke.0 - 1.2 {
+        *done = 2;
+        let kinds = survivalforest_core::mob::mob_kinds();
+        for (i, d) in kinds.iter().enumerate() {
+            let row = (i / 6) as f64;
+            let col = (i % 6) as f64;
+            let k = survivalforest_core::mob::mob_by_key(&d.key).expect("criatura");
+            let pos = DVec3::new(
+                base.x as f64 - 8.0 + col * 3.3,
+                base.y as f64 + 1.0,
+                base.z as f64 - 1.0 + row * 4.0,
+            );
+            ex.mobs.spawn(k, pos, false);
+        }
+    }
+    // Que no paseen ni se desvanezcan durante la foto.
+    for m in &mut ex.mobs.list {
+        m.vel = DVec3::ZERO;
+        m.yaw = std::f32::consts::PI;
+    }
+}
+
+/// Abre el mapa del mundo cargado (teselas y marcadores de su carpeta).
+fn open_map(mut commands: Commands, world: Res<World>, mut images: ResMut<Assets<Image>>) {
+    commands.insert_resource(map_view::MapData::open(
+        Some(world.dir.clone()),
+        &mut images,
+    ));
+}
+
+/// Depuración: `--shot-screen mapa` abre el mapa grande con dos marcadores de ejemplo.
+#[allow(clippy::too_many_arguments)]
+fn shot_map(
+    time: Res<Time>,
+    smoke: Res<Smoke>,
+    state: Res<State<AppState>>,
+    ss: Option<ResMut<screens::ScreenState>>,
+    md: Option<ResMut<map_view::MapData>>,
+    mut ms: ResMut<map_view::MapState>,
+    q: Query<&player::WorldPos>,
+    mut done: Local<bool>,
+) {
+    if *done
+        || arg_after("--shot-screen").as_deref() != Some("mapa")
+        || *state.get() != AppState::InGame
+        || time.elapsed_secs() < smoke.0 - 3.0
+    {
+        return;
+    }
+    let (Some(mut ss), Some(mut md), Ok(wp)) = (ss, md, q.single()) else {
+        return;
+    };
+    *done = true;
+    use survivalforest_sim::markers::{MarkerColor, MarkerIcon};
+    let (x, y, z) = (wp.pos.x as i32, wp.pos.y as i32, wp.pos.z as i32);
+    md.markers.add(
+        "Casa",
+        [x + 30, y, z - 20],
+        MarkerColor::Verde,
+        MarkerIcon::Casa,
+    );
+    md.markers.add(
+        "Cueva",
+        [x - 45, y, z + 35],
+        MarkerColor::Naranja,
+        MarkerIcon::Cueva,
+    );
+    md.markers.quick([x - 10, y, z - 60]);
+    md.version += 1;
+    ms.center = bevy::math::Vec2::new(wp.pos.x as f32, wp.pos.z as f32);
+    ms.zoom_idx = 2;
+    ss.screen = screens::GameScreen::Map;
 }

@@ -14,6 +14,10 @@ const ITEM_GRAVITY: f64 = 20.0;
 /// Un objeto (o un orbe, si `stack` es None y `xp` > 0) tirado en el mundo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GroundItem {
+    /// Identificador único dentro de la partida (para recogerlo por la red). Los objetos
+    /// guardados antes de la etapa 4 lo reciben al cargarse (`ensure_ids`).
+    #[serde(default)]
+    pub id: u64,
     pub pos: DVec3,
     pub vel: DVec3,
     pub stack: Option<ItemStack>,
@@ -25,6 +29,13 @@ pub struct GroundItem {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GroundItems(pub Vec<GroundItem>);
 
+static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Un identificador nuevo para un objeto en el suelo.
+pub fn new_item_id() -> u64 {
+    NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn aabb(p: DVec3) -> Aabb {
     let h = ITEM_SIZE / 2.0;
     Aabb {
@@ -34,8 +45,18 @@ fn aabb(p: DVec3) -> Aabb {
 }
 
 impl GroundItems {
+    /// Da un identificador a los objetos que no lo tienen (cargados de partidas viejas).
+    pub fn ensure_ids(&mut self) {
+        for it in &mut self.0 {
+            if it.id == 0 {
+                it.id = new_item_id();
+            }
+        }
+    }
+
     pub fn spawn(&mut self, pos: DVec3, stack: ItemStack, ttl: f32) {
         self.0.push(GroundItem {
+            id: new_item_id(),
             pos,
             vel: DVec3::ZERO,
             stack: Some(stack),
@@ -48,6 +69,7 @@ impl GroundItems {
     pub fn spawn_orb(&mut self, pos: DVec3, xp: f32, ttl: f32) {
         if xp > 0.0 {
             self.0.push(GroundItem {
+                id: new_item_id(),
                 pos,
                 vel: DVec3::ZERO,
                 stack: None,
@@ -126,6 +148,7 @@ impl GroundItems {
     /// Tira un objeto desde los ojos del jugador hacia donde mira.
     pub fn throw(&mut self, eye: DVec3, dir: DVec3, stack: ItemStack) {
         self.0.push(GroundItem {
+            id: new_item_id(),
             pos: eye - DVec3::new(0.0, 0.3, 0.0),
             vel: dir * 6.0 + DVec3::new(0.0, 2.0, 0.0),
             stack: Some(stack),
@@ -141,6 +164,7 @@ pub fn scatter(g: &mut GroundItems, at: DVec3, stacks: Vec<ItemStack>, ttl: f32)
     for (i, s) in stacks.into_iter().enumerate() {
         let a = i as f64 * 2.39996;
         g.0.push(GroundItem {
+            id: new_item_id(),
             pos: at,
             vel: DVec3::new(a.cos() * 1.5, 3.0, a.sin() * 1.5),
             stack: Some(s),

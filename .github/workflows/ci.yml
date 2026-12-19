@@ -48,11 +48,18 @@ jobs:
           export XDG_RUNTIME_DIR=/tmp/rt; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
           xvfb-run -a -s "-screen 0 1280x720x24" ./target/debug/survivalforest --smoke 40
           test -s smoke.png
+      - name: Partida LAN con un cliente falso
+        run: |
+          export XDG_RUNTIME_DIR=/tmp/rt; mkdir -p $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
+          xvfb-run -a -s "-screen 0 1280x720x24" ./target/debug/survivalforest --smoke-lan 40 --shot-file smoke-lan.png
+          test -s smoke-lan.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: captura-smoke
-          path: smoke.png
+          path: |
+            smoke.png
+            smoke-lan.png
           if-no-files-found: ignore
 
   build:

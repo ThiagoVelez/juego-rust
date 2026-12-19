@@ -95,6 +95,16 @@ pub fn decode_chunk(p: ChunkPos, data: &[u8]) -> Option<ChunkColumn> {
     col
 }
 
+/// Codifica un chunk como se guarda en disco (postcard, LZ4 y suma de verificación).
+/// Lo inverso de `decode_chunk`; también es lo que viaja por la red.
+pub fn encode_chunk(col: &ChunkColumn) -> io::Result<Vec<u8>> {
+    let raw = postcard::to_stdvec(col).map_err(io::Error::other)?;
+    let body = lz4_flex::compress_prepend_size(&raw);
+    let mut data = checksum(&body).to_le_bytes().to_vec();
+    data.extend_from_slice(&body);
+    Ok(data)
+}
+
 /// Almacén de chunks de un mundo (carpeta `region/`).
 pub struct RegionStore {
     dir: PathBuf,
@@ -178,10 +188,7 @@ impl RegionStore {
     }
 
     pub fn save(&mut self, col: &ChunkColumn) -> io::Result<()> {
-        let raw = postcard::to_stdvec(col).map_err(io::Error::other)?;
-        let body = lz4_flex::compress_prepend_size(&raw);
-        let mut data = checksum(&body).to_le_bytes().to_vec();
-        data.extend_from_slice(&body);
+        let data = encode_chunk(col)?;
         let (r, i) = region_of(col.pos);
         let reg = self.region(r);
         reg.chunks[i] = Some((CHUNK_FORMAT, data));
@@ -242,6 +249,18 @@ mod tests {
             assert_eq!(l.heightmap, c.heightmap);
         }
         assert!(s.load(ChunkPos::new(1, 1)).is_none());
+    }
+
+    #[test]
+    fn encoded_chunk_decodes_back() {
+        let c = edited(3, -2);
+        let bytes = encode_chunk(&c).unwrap();
+        let back = decode_chunk(c.pos, &bytes).expect("se decodifica");
+        assert_eq!(back.sections, c.sections);
+        assert!(
+            decode_chunk(ChunkPos::new(0, 0), &bytes).is_none(),
+            "otra posición"
+        );
     }
 
     #[test]

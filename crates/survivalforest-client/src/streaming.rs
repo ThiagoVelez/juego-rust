@@ -49,6 +49,18 @@ pub struct World {
     pub store: RegionStore,
     pub meta: WorldMeta,
     pub dir: PathBuf,
+    /// Cambios de bloques desde la última vez que se vaciaron (los reenvía el anfitrión LAN).
+    pub edits: Vec<(BlockPos, BlockId)>,
+    /// Si es false, `set_block` no apunta nada en `edits`.
+    pub log_edits: bool,
+    /// Mundo de una partida LAN ajena: las columnas vienen del anfitrión y no se guarda nada.
+    pub remote: bool,
+    /// (Remoto) ediciones de columnas pedidas y aún no recibidas.
+    pub pending: survivalforest_sim::lan::PendingEdits,
+    /// (Remoto) columnas a pedir al anfitrión.
+    pub want: Vec<ChunkPos>,
+    /// (Remoto) columnas recibidas: bytes, o None para generarla con la semilla.
+    pub incoming: Vec<(ChunkPos, Option<Vec<u8>>)>,
 }
 
 impl ChunkAccess for World {
@@ -61,8 +73,23 @@ impl ChunkAccess for World {
 }
 
 impl World {
-    /// Guarda en disco todos los chunks modificados.
+    /// Bytes de una columna con cambios respecto a lo generado, para enviarla por la red.
+    /// En memoria y modificada: se codifica. Si no, la guardada en disco. Si tampoco hay,
+    /// None («genérala tú»).
+    pub fn encoded(&mut self, p: ChunkPos) -> Option<Vec<u8>> {
+        if let Some(c) = self.columns.get(&p)
+            && c.dirty
+        {
+            return survivalforest_world::encode_chunk(c).ok();
+        }
+        self.store.load_raw(p)
+    }
+
+    /// Guarda en disco todos los chunks modificados (en remoto, nada).
     pub fn save_all(&mut self) {
+        if self.remote {
+            return;
+        }
         for c in self.columns.values_mut() {
             if c.dirty {
                 if let Err(e) = self.store.save(c) {
@@ -79,6 +106,20 @@ impl World {
 
 #[derive(Resource)]
 pub struct ViewDistance(pub u32);
+
+/// Otros centros alrededor de los que mantener columnas cargadas, sin mallarlas
+/// (los jugadores remotos de una partida LAN).
+#[derive(Resource, Default)]
+pub struct ExtraFoci(pub Vec<ChunkPos>);
+
+/// Radio en chunks que se mantiene cargado alrededor de cada jugador remoto.
+pub const REMOTE_RADIUS: i32 = 4;
+
+/// ¿Queda `p` fuera de todos los centros extra (con margen)?
+pub fn far_from_all(p: ChunkPos, foci: &[ChunkPos], keep: i32) -> bool {
+    foci.iter()
+        .all(|c| (p.x - c.x).abs() > keep || (p.z - c.z).abs() > keep)
+}
 
 #[derive(Resource, Default)]
 pub struct FloatingOrigin(pub ChunkPos);
@@ -112,6 +153,8 @@ impl Streaming {
 }
 
 const MAX_TASKS: usize = 8;
+/// Columnas pedidas al anfitrión a la vez, como mucho.
+const MAX_WAITING: usize = 48;
 
 /// Cambia un bloque: actualiza la luz y pide el remallado del chunk y de los vecinos tocados.
 pub fn set_block(
@@ -127,6 +170,9 @@ pub fn set_block(
         return false;
     };
     col.set(pos.local(), id);
+    if world.log_edits {
+        world.edits.push((pos, id));
+    }
     relight_around(world, pos);
     for c in remesh_targets(pos) {
         remesh.write(RemeshRequest(c));
@@ -178,14 +224,61 @@ pub fn stream_chunks(
     mut remesh: MessageReader<RemeshRequest>,
     mut meshes: ResMut<Assets<Mesh>>,
     mats: Res<BlockMaterials>,
+    extra: Option<Res<ExtraFoci>>,
 ) {
     let center = BlockPos::new(focus.0.x.floor() as i32, 0, focus.0.z.floor() as i32).chunk();
     let vd = vd.0 as i32;
     let pool = AsyncComputeTaskPool::get();
+    let foci: Vec<ChunkPos> = extra.map(|e| e.0.clone()).unwrap_or_default();
 
-    // 1. Cargar o generar lo que falta (radio vd + 1 para tener vecinos al mallar).
+    // 1. Cargar o generar lo que falta (radio vd + 1 para tener vecinos al mallar), y un
+    //    radio de 4 alrededor de cada jugador remoto (sin mallar).
     //    Del disco solo se leen los bytes aquí; decodificar, generar e iluminar va en tareas.
-    for p in spiral(center, vd + 1) {
+    let mut wanted = spiral(center, vd + 1);
+    for f in &foci {
+        wanted.extend(spiral(*f, REMOTE_RADIUS));
+    }
+    if world.remote {
+        // Se piden al anfitrión (las más cercanas primero, con un tope de pedidas a la vez).
+        for p in &wanted {
+            if world.pending.waiting_count() >= MAX_WAITING {
+                break;
+            }
+            if world.columns.contains_key(p)
+                || st.gen_tasks.contains_key(p)
+                || world.pending.is_waiting(*p)
+            {
+                continue;
+            }
+            world.pending.requested(*p);
+            world.want.push(*p);
+        }
+        // Las que llegaron se decodifican (o generan) en tareas.
+        let mut later = Vec::new();
+        for (p, bytes) in std::mem::take(&mut world.incoming) {
+            if !world.pending.is_waiting(p) || world.columns.contains_key(&p) {
+                continue;
+            }
+            if st.gen_tasks.len() >= MAX_TASKS || st.gen_tasks.contains_key(&p) {
+                later.push((p, bytes));
+                continue;
+            }
+            let g = world.gen_.clone();
+            st.gen_tasks.insert(
+                p,
+                pool.spawn(async move {
+                    let mut c = bytes
+                        .and_then(|r| decode_chunk(p, &r))
+                        .unwrap_or_else(|| g.generate(p));
+                    light_column(&mut c);
+                    c
+                }),
+            );
+        }
+        world.incoming = later;
+        wanted.clear();
+    }
+    for p in wanted {
         if st.gen_tasks.len() >= MAX_TASKS {
             break;
         }
@@ -213,6 +306,13 @@ pub fn stream_chunks(
     for (p, c) in done {
         st.gen_tasks.remove(&p);
         world.columns.insert(p, c);
+        // Ediciones que llegaron mientras la columna viajaba.
+        for (at, b) in world.pending.take(p) {
+            if let Some(col) = world.columns.get_mut(&p) {
+                col.set(at.local(), b);
+            }
+            relight_around(&mut *world, at);
+        }
         // Une la luz con los vecinos ya cargados y vuelve a mallar los que cambien.
         for n in light_seam(&mut *world, p) {
             if n == p || st.entities.contains_key(&n) || st.mesh_tasks.contains_key(&n) {
@@ -299,9 +399,13 @@ pub fn stream_chunks(
 
     // 4. Descargar (y guardar) lo lejano.
     let gone = to_unload(world.columns.keys().copied(), center, vd + 3);
-    for p in gone {
+    for p in gone
+        .into_iter()
+        .filter(|p| far_from_all(*p, &foci, REMOTE_RADIUS + 2))
+    {
         if let Some(c) = world.columns.remove(&p)
             && c.dirty
+            && !world.remote
         {
             let _ = world.store.save(&c);
         }
@@ -357,6 +461,17 @@ mod tests {
         let mut out = to_unload(loaded.iter().copied(), ChunkPos::new(0, 0), 4);
         out.sort();
         assert_eq!(out, vec![ChunkPos::new(-7, 7), ChunkPos::new(5, 0)]);
+    }
+
+    #[test]
+    fn remote_foci_keep_columns() {
+        let foci = [ChunkPos::new(100, 0)];
+        assert!(!far_from_all(ChunkPos::new(104, 2), &foci, 6));
+        assert!(far_from_all(ChunkPos::new(107, 0), &foci, 6));
+        assert!(
+            far_from_all(ChunkPos::new(0, 0), &[], 6),
+            "sin remotos, todo está lejos"
+        );
     }
 
     #[test]

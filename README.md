@@ -2,7 +2,17 @@
 
 Juego de supervivencia y construcción en un mundo de bloques, enorme y procedural, escrito al 100 % en Rust con [Bevy](https://bevy.org). Es el primer juego del apartado **Games** de CoffeeWorks.
 
-> Estado: **etapa 3 de 5** (vida y clima), versión 0.3.0. Minimapa, panel de información, lista de recetas y LAN en la 4; integración con el Launcher, TexturePacks, Shaders y Mods en la 5. El diseño completo está en [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-12-juego-de-bloques-design.md).
+> Estado: **etapa 4 de 5** (herramientas y LAN), versión 0.4.0. Integración con el Launcher, TexturePacks, Shaders y Mods en la 5. El diseño completo está en [`docs/superpowers/specs`](docs/superpowers/specs/2026-11-12-juego-de-bloques-design.md).
+
+## Qué hay en la etapa 4 (herramientas y LAN)
+
+- **Panel «qué estoy mirando»** arriba al centro: nombre del bloque o criatura, herramienta que hace falta, lo que falta para romperlo y la vida de las criaturas. Se apaga en Ajustes.
+- **Lista de objetos y recetas** a la derecha del inventario, la mesa, el horno, el baúl y la piedra de amolar: buscador (sin tildes ni mayúsculas), receta de cada objeto, pestaña «Usos» y botón «Atrás».
+- **Minimapa** de 160×160 arriba a la derecha y **mapa grande** con la tecla M (rueda para el zoom, arrastrar para moverse). Lo explorado se recuerda.
+- **Marcadores** con nombre, 8 colores y 8 iconos: clic derecho en el mapa para crearlos o editarlos, N para dejar uno a tus pies; al morir se marca el lugar.
+- **Multijugador por LAN** hasta 10 jugadores: «Abrir a LAN» en la pausa y «Multijugador» en el menú principal (lista de partidas de la red o conexión por IP). Los demás se ven como figuras de bloques con su nombre y su color, y como puntos en los mapas. Avisos al entrar y salir, y línea «Red» en F3.
+- **Nombre de jugador** en Ajustes (hasta 16 caracteres).
+- Los mundos de la etapa 3 se abren sin perder nada.
 
 ## Qué hay en la etapa 3 (vida y clima)
 
@@ -55,9 +65,11 @@ Juego de supervivencia y construcción en un mundo de bloques, enorme y procedur
 | Esc | Cerrar la pantalla abierta o pausa |
 | Clic izquierdo sobre una criatura | Golpear |
 | Clic derecho sobre una criatura | Darle comida (cría) |
+| M | Mapa grande (clic derecho: crear o editar un marcador) |
+| N | Marcador rápido a tus pies |
 | F3 | Información (posición, bioma, FPS, hora, criaturas, clima) |
-| F3 + F7 | Cambiar el clima (despejado, lluvia, tormenta) |
-| F3 + T | Tiempo ×100 |
+| F3 + F7 | Cambiar el clima (despejado, lluvia, tormenta; solo el anfitrión) |
+| F3 + T | Tiempo ×100 (solo el anfitrión) |
 
 ## Compilar y jugar
 
@@ -72,6 +84,8 @@ cargo run --release -p survivalforest-client
 ```
 
 Las partidas se guardan en `%APPDATA%\SurvivalForest\saves` (Windows) o `~/.local/share/SurvivalForest/saves` (Linux).
+
+Para jugar en LAN, el anfitrión usa el puerto TCP 47800 (o el siguiente libre hasta el 47809) y anuncia la partida por UDP en el 47801. La primera vez, Windows puede pedir permiso en el cortafuegos: hay que permitirlo en redes privadas.
 
 Pruebas:
 
@@ -94,6 +108,7 @@ Con `--shot-screen <hud|inventario|mesa|horno|baul|amoladora|muerte|creativo>` a
 | `survivalforest-core` | Coordenadas, bloques, objetos, recetas y valores (datos en `data/*.ron`) |
 | `survivalforest-world` | Chunks, generación procedural, luz, mallado y guardado |
 | `survivalforest-sim` | Física, nado, rayos, edición, hora del día e inventario, crafteo, horno, vida, hambre, experiencia, objetos y guardado de la supervivencia (sin gráficos) |
+| `survivalforest-net` | Multijugador por LAN: protocolo, tramas, anuncio por UDP y conexiones (sin gráficos) |
 | `survivalforest-client` | El juego con Bevy: render, jugador, menús, HUD y pantallas |
 
 ## Licencias

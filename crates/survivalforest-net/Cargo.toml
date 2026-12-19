@@ -1,0 +1,16 @@
+[package]
+name = "survivalforest-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Protocolo y conexiones del multijugador por LAN de SurvivalForest"
+
+[dependencies]
+serde.workspace = true
+postcard = { version = "1", features = ["use-std"] }
+
+[dev-dependencies]
+survivalforest-core = { path = "../survivalforest-core" }
+survivalforest-sim = { path = "../survivalforest-sim" }
+glam = { version = "0.33", features = ["serde"] }

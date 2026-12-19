@@ -24,6 +24,8 @@ pub enum GameScreen {
     Grindstone(BlockPos),
     Death,
     CreativeList,
+    /// Mapa grande (lo dibuja `map_view`).
+    Map,
 }
 
 /// Pantalla abierta, rejilla de crafteo (9 casillas; en 2×2 se usan las 4 primeras, por filas)
@@ -364,6 +366,9 @@ pub fn open_screens(
     mut ui: ResMut<UiOpen>,
     mut esc: ResMut<EscConsumed>,
     world: Option<Res<crate::streaming::World>>,
+    rb: Res<crate::recipes_view::RecipeBrowser>,
+    net: Res<crate::net_host::NetRole>,
+    mut notices: ResMut<crate::net_host::Notices>,
     mut cursor: Single<&mut CursorOptions>,
     q: Single<&WorldPos, With<Player>>,
 ) {
@@ -377,7 +382,19 @@ pub fn open_screens(
             ss.screen = GameScreen::Death;
         }
     } else if let Some((b, pos)) = open.0.take() {
-        if ss.screen == GameScreen::None {
+        // En una partida LAN, un baúl u horno que tiene abierto otro jugador no se abre.
+        let busy = net
+            .host()
+            .and_then(|h| h.locks.holder(pos))
+            .is_some_and(|c| c != crate::net_host::HOST_CONN)
+            && matches!(b, CHEST | FURNACE | FURNACE_LIT);
+        if busy {
+            notices.push(if b == CHEST {
+                "El baúl está en uso"
+            } else {
+                "El horno está en uso"
+            });
+        } else if ss.screen == GameScreen::None {
             ss.screen = match b {
                 CRAFTING_TABLE => GameScreen::Table(pos),
                 FURNACE | FURNACE_LIT => GameScreen::Furnace(pos),
@@ -395,7 +412,9 @@ pub fn open_screens(
                 _ => ex.be.on_placed(pos, b),
             }
         }
-    } else if keys.just_pressed(KeyCode::KeyE) {
+    } else if ss.screen == GameScreen::Map {
+        // El mapa grande abre y cierra con M (map_view).
+    } else if keys.just_pressed(KeyCode::KeyE) && !rb.focused {
         if ss.screen == GameScreen::None {
             ss.screen = if mode.0 == GameMode::Creative {
                 GameScreen::CreativeList
@@ -541,7 +560,7 @@ pub fn build_screen(
     for e in &roots {
         commands.entity(e).despawn();
     }
-    if ss.screen == GameScreen::None {
+    if matches!(ss.screen, GameScreen::None | GameScreen::Map) {
         return;
     }
     let dim = if ss.screen == GameScreen::Death {

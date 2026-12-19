@@ -175,6 +175,117 @@ pub fn enter_world(
         store: RegionStore::open(&dir).expect("carpeta del mundo"),
         meta,
         dir,
+        edits: Vec::new(),
+        log_edits: false,
+        remote: false,
+        pending: Default::default(),
+        want: Vec::new(),
+        incoming: Vec::new(),
+    });
+}
+
+/// Entra en la partida LAN de otro, con la bienvenida del anfitrión.
+pub fn enter_remote(
+    mut commands: Commands,
+    pending: Res<crate::net_remote::PendingRemote>,
+    settings: Res<Settings>,
+    mut st: ResMut<Streaming>,
+    mut origin: ResMut<FloatingOrigin>,
+    menu_cams: Query<Entity, With<MenuCamera>>,
+) {
+    for e in &menu_cams {
+        commands.entity(e).despawn();
+    }
+    let w = pending.0.clone();
+    commands.remove_resource::<crate::net_remote::PendingRemote>();
+    let mode = crate::net_wire::mode_from_u8(w.mode);
+    let gen_ = Arc::new(WorldGen::new(w.seed));
+    let dir = survivalforest_world::save::data_dir()
+        .join("servidores")
+        .join(remote_folder(&w.world, w.seed));
+    let _ = std::fs::create_dir_all(&dir);
+    let spawn = PlayerSave {
+        pos: [
+            w.spawn[0] as f64 + 0.5,
+            w.spawn[1] as f64,
+            w.spawn[2] as f64 + 0.5,
+        ],
+        yaw: 0.0,
+        pitch: 0.0,
+        flying: false,
+    };
+    let (player, survival) = match w.save.as_ref() {
+        Some(b) => (
+            PlayerSave {
+                pos: if b.pos.iter().all(|v| v.is_finite()) {
+                    b.pos
+                } else {
+                    spawn.pos
+                },
+                yaw: b.yaw,
+                pitch: b.pitch,
+                flying: b.flying,
+            },
+            postcard::from_bytes(&b.survival).unwrap_or_default(),
+        ),
+        None => (spawn, survivalforest_sim::persist::SurvivalSave::default()),
+    };
+    let feet = DVec3::from_array(player.pos);
+    *st = Streaming::default();
+    origin.0 = BlockPos::new(feet.x.floor() as i32, 0, feet.z.floor() as i32).chunk();
+    commands.insert_resource(GameTime {
+        time: WorldTime {
+            ticks: w.time_ticks,
+        },
+        fast: false,
+    });
+    commands.insert_resource(Mode(mode));
+    commands.insert_resource(Focus(feet));
+    commands.insert_resource(ViewDistance(settings.view_distance));
+    let flying = player.flying && mode == survivalforest_core::GameMode::Creative;
+    spawn_player(
+        &mut commands,
+        feet,
+        player.yaw,
+        player.pitch,
+        flying,
+        settings.fov,
+    );
+    let mut state = crate::survival::PlayerState::from_save(survival);
+    if state.spawn.is_none() {
+        state.spawn = Some(w.spawn);
+    }
+    if mode == survivalforest_core::GameMode::Creative {
+        crate::interact::creative_start_bar(&mut state);
+    }
+    let mut extras = crate::survival::WorldExtras {
+        mobs: survivalforest_sim::mobs::Mobs::new(w.seed),
+        weather: survivalforest_sim::weather::Weather::new(w.seed),
+        ..Default::default()
+    };
+    extras.weather.set(crate::net_wire::sky_from_u8(w.sky));
+    extras.weather.remaining = f32::INFINITY;
+    commands.insert_resource(state);
+    commands.insert_resource(extras);
+    commands.insert_resource(World {
+        gen_,
+        columns: Default::default(),
+        store: RegionStore::open(&dir).expect("carpeta de la partida LAN"),
+        meta: survivalforest_world::WorldMeta {
+            version: survivalforest_world::save::META_VERSION,
+            name: w.world.clone(),
+            seed: w.seed,
+            mode,
+            time_ticks: w.time_ticks,
+            created: String::new(),
+        },
+        dir,
+        edits: Vec::new(),
+        log_edits: false,
+        remote: true,
+        pending: Default::default(),
+        want: Vec::new(),
+        incoming: Vec::new(),
     });
 }
 
@@ -208,6 +319,10 @@ pub fn save_world(
     player: Option<(&Player, &WorldPos)>,
     surv: Option<(&crate::survival::PlayerState, &crate::survival::WorldExtras)>,
 ) {
+    // En una partida ajena no se guarda nada aquí: el jugador lo guarda el anfitrión.
+    if world.remote {
+        return;
+    }
     world.save_all();
     if let Some((st, ex)) = surv {
         if let Err(e) = survivalforest_sim::persist::save_survival(&world.dir, &st.to_save()) {
@@ -277,9 +392,21 @@ pub fn save_on_exit(
     ex: Option<Res<crate::survival::WorldExtras>>,
     ss: Option<Res<crate::screens::ScreenState>>,
     q: Query<(&Player, &WorldPos)>,
+    net: Option<Res<crate::net_host::NetRole>>,
 ) {
     if exits.read().next().is_none() {
         return;
+    }
+    // Un cliente LAN deja su estado en el anfitrión antes de cerrar.
+    if let (Some(r), Some(st), Some((p, wp))) = (
+        net.as_deref().and_then(|n| n.remote()),
+        st.as_deref(),
+        q.iter().next(),
+    ) {
+        r.send(survivalforest_net::proto::ToHost::PlayerState(
+            crate::net_remote::player_blob(p, wp, st),
+        ));
+        r.client.close();
     }
     if let Some(mut w) = world {
         let player = q.iter().next();
@@ -316,6 +443,7 @@ pub fn leave_world(
     *st = Streaming::default();
     commands.remove_resource::<World>();
     commands.remove_resource::<PendingWorld>();
+    commands.remove_resource::<crate::net_remote::PendingRemote>();
 }
 
 /// Esc alterna entre jugar y pausa.
@@ -346,8 +474,27 @@ pub fn toggle_pause(
     }
 }
 
+/// Carpeta de una partida ajena (solo marcadores y mapa; el mundo no se guarda):
+/// `<nombre>-<semilla>`, con el nombre limpio de caracteres raros.
+pub fn remote_folder(world: &str, seed: u64) -> String {
+    let name: String = world
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '_' || *c == '-')
+        .take(32)
+        .collect();
+    let name = name.trim();
+    format!("{}-{seed}", if name.is_empty() { "partida" } else { name })
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn remote_folder_has_name_and_seed() {
+        assert_eq!(super::remote_folder("Mi mundo", 42), "Mi mundo-42");
+        assert_eq!(super::remote_folder("../../etc", 7), "etc-7");
+        assert_eq!(super::remote_folder("///", 7), "partida-7");
+    }
     use super::*;
     use survivalforest_core::block::AIR;
 
