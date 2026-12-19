@@ -8,7 +8,7 @@ pub mod host;
 pub mod proto;
 
 /// Versión del protocolo (sube con cualquier cambio de los mensajes).
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 /// Tamaño máximo de una trama.
 pub const MAX_FRAME: usize = 4 << 20;
 /// Jugadores por mundo, anfitrión incluido.

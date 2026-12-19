@@ -77,6 +77,7 @@ fn icon_image(t: Vec<u8>) -> Image {
 pub fn item_icon_map(
     images: &mut Assets<Image>,
     pack: Option<&std::path::Path>,
+    mods: Option<&crate::mods::ModList>,
 ) -> std::collections::HashMap<ItemId, Handle<Image>> {
     let icons: Vec<Handle<Image>> = crate::texture_pack::tiles_for(pack)
         .into_iter()
@@ -84,13 +85,16 @@ pub fn item_icon_map(
         .collect();
     let mut by_item = std::collections::HashMap::new();
     for it in items() {
-        let own = crate::texture_pack::item_override(pack, &it.key);
+        let own = crate::texture_pack::item_override(pack, &it.key).or_else(|| {
+            mods.and_then(|m| m.icon_path(&it.key))
+                .and_then(|p| crate::texture_pack::load_png_tile(&p))
+        });
         let h = match (own, it.places) {
             (Some(t), _) => images.add(icon_image(t)),
             (None, Some(b)) => icons[b.def().tex[1] as usize].clone(),
             (None, None) => match crate::icons::item_icon(&it.key) {
                 Some(t) => images.add(icon_image(t)),
-                None => continue,
+                None => images.add(icon_image(crate::icons::generic_icon(&it.key))),
             },
         };
         by_item.insert(it.id, h);
@@ -102,9 +106,10 @@ pub fn setup_icons(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     settings: Option<Res<crate::settings::Settings>>,
+    mods: Option<Res<crate::mods::ModList>>,
 ) {
     let pack = settings.and_then(|s| crate::texture_pack::pack_path(s.texture_pack.as_deref()));
-    let by_item = item_icon_map(&mut images, pack.as_deref());
+    let by_item = item_icon_map(&mut images, pack.as_deref(), mods.as_deref());
     commands.insert_resource(ItemIcons(by_item));
     let hud = crate::icons::HUD_ICONS
         .iter()
@@ -125,6 +130,7 @@ pub fn spawn_hud(mut commands: Commands, hud: Res<HudIcons>, mode: Res<Mode>) {
             },
         ))
         .with_children(|r| {
+            crate::compass::spawn(r);
             // Punto de mira
             r.spawn(Node {
                 position_type: PositionType::Absolute,

@@ -15,6 +15,7 @@ use survivalforest_world::save::{create_world, list_worlds, worlds_dir};
 const CARD: Color = Color::srgba(0.09, 0.07, 0.06, 0.82);
 const BTN: Color = Color::srgba(0.28, 0.2, 0.15, 0.95);
 const BTN_HOVER: Color = Color::srgba(0.42, 0.3, 0.2, 1.0);
+const ERROR_TEXT: Color = Color::srgb(1.0, 0.62, 0.55);
 const BTN_DANGER: Color = Color::srgba(0.55, 0.18, 0.15, 0.95);
 const TEXT: Color = Color::srgb(1.0, 0.97, 0.92);
 const MUTED: Color = Color::srgb(0.85, 0.78, 0.7);
@@ -68,6 +69,7 @@ pub enum Screen {
     Worlds,
     Create,
     Settings,
+    Mods,
     ConfirmDelete(PathBuf, String),
     Multiplayer,
     Pause,
@@ -100,8 +102,11 @@ pub enum Action {
     Fov(i32),
     Volume(i32),
     InfoPanel,
+    Compass,
     Sensitivity(i32),
     TexturePack(i32),
+    OpenMods,
+    ToggleMod(String),
     Effects(i32),
 }
 
@@ -231,6 +236,7 @@ pub fn rebuild_menu(
     net: Res<crate::net_host::NetRole>,
     browser: Res<crate::net_remote::LanBrowser>,
     mut last_kind: Local<Option<u8>>,
+    mod_list: Option<Res<crate::mods::ModList>>,
 ) {
     let lan_changed = browser.is_changed() && *screen == Screen::Multiplayer;
     // Solo importa el tipo de partida (la pausa muestra «Abrir a LAN» o «Cerrar LAN»): la red
@@ -283,6 +289,7 @@ pub fn rebuild_menu(
                 c.spawn(button("Un jugador", Action::SinglePlayer, 300.0, false));
                 c.spawn(button("Multijugador", Action::Multiplayer, 300.0, false));
                 c.spawn(button("Ajustes", Action::OpenSettings, 300.0, false));
+                c.spawn(button("Mods", Action::OpenMods, 300.0, false));
                 c.spawn(button("Salir", Action::Quit, 300.0, false));
             })
             .id(),
@@ -318,7 +325,25 @@ pub fn rebuild_menu(
                                     txt(format!("{mode} - semilla {}", meta.seed), 13.0, MUTED)
                                 ],
                             ));
-                            r.spawn(button("Jugar", Action::Play(dir.clone()), 110.0, false));
+                            let lacking = survivalforest_core::modding::missing_ids(
+                                &meta.mods,
+                                &survivalforest_core::modding::fingerprint(),
+                            );
+                            if lacking.is_empty() {
+                                r.spawn(button("Jugar", Action::Play(dir.clone()), 110.0, false));
+                            } else {
+                                r.spawn((
+                                    Node {
+                                        width: px(110),
+                                        ..default()
+                                    },
+                                    children![txt(
+                                        format!("Faltan mods: {}", lacking.join(", ")),
+                                        12.0,
+                                        ERROR_TEXT
+                                    )],
+                                ));
+                            }
                             r.spawn(button(
                                 "Borrar",
                                 Action::AskDelete(dir.clone(), meta.name.clone()),
@@ -471,6 +496,11 @@ pub fn rebuild_menu(
                         Action::InfoPanel,
                     ));
                     c.spawn(row(
+                        format!("Brújula: {}", if s.compass { "Sí" } else { "No" }),
+                        Action::Compass,
+                        Action::Compass,
+                    ));
+                    c.spawn(row(
                         format!("Sensibilidad del ratón: {:.1}", s.sensitivity),
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
@@ -501,6 +531,81 @@ pub fn rebuild_menu(
                         MUTED,
                     ));
                     c.spawn(button("Listo", Action::Back, 300.0, false));
+                })
+                .id()
+        }
+        Screen::Mods => {
+            let list = mod_list.as_deref().cloned().unwrap_or_default();
+            commands
+                .spawn((card(620.0), BackgroundColor(CARD)))
+                .with_children(|c| {
+                    c.spawn(txt("Mods", 30.0, TEXT));
+                    c.spawn(txt(
+                        "Los mods añaden objetos y recetas. Los cambios se aplican al reiniciar el juego.",
+                        14.0,
+                        MUTED,
+                    ));
+                    if list.mods.is_empty() {
+                        c.spawn(txt("No hay mods instalados.", 16.0, MUTED));
+                    }
+                    for m in list.mods.iter().take(8) {
+                        let off = settings.disabled_mods.contains(&m.folder);
+                        use crate::mods::ModState;
+                        let (state, color) = match (&m.state, off) {
+                            (ModState::Error(e), _) => (format!("No se carga: {e}"), ERROR_TEXT),
+                            (ModState::Active, false) => ("Activo".to_string(), TEXT),
+                            (ModState::Active, true) => {
+                                ("Se desactivará al reiniciar".to_string(), MUTED)
+                            }
+                            (ModState::Disabled, true) => ("Desactivado".to_string(), MUTED),
+                            (ModState::Disabled, false) => {
+                                ("Se activará al reiniciar".to_string(), MUTED)
+                            }
+                        };
+                        c.spawn(Node {
+                            column_gap: px(10),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        })
+                        .with_children(|r| {
+                            let title = if m.version.is_empty() {
+                                m.name.clone()
+                            } else {
+                                format!("{} {}", m.name, m.version)
+                            };
+                            r.spawn((
+                                Node {
+                                    width: px(400),
+                                    flex_direction: FlexDirection::Column,
+                                    ..default()
+                                },
+                                children![
+                                    txt(title, 18.0, TEXT),
+                                    txt(state, 13.0, color),
+                                    txt(m.description.clone(), 13.0, MUTED)
+                                ],
+                            ));
+                            if matches!(m.state, crate::mods::ModState::Error(_)) {
+                                r.spawn(Node {
+                                    width: px(150),
+                                    ..default()
+                                });
+                            } else {
+                                r.spawn(button(
+                                    if off { "Activar" } else { "Desactivar" },
+                                    Action::ToggleMod(m.folder.clone()),
+                                    150.0,
+                                    false,
+                                ));
+                            }
+                        });
+                    }
+                    c.spawn(txt(
+                        format!("Carpeta: {}", crate::mods::mods_dir().display()),
+                        12.0,
+                        MUTED,
+                    ));
+                    c.spawn(button("Volver", Action::Back, 300.0, false));
                 })
                 .id()
         }
@@ -751,6 +856,15 @@ pub fn handle_actions(
     match a {
         Action::SinglePlayer => *screen = Screen::Worlds,
         Action::OpenSettings => *screen = Screen::Settings,
+        Action::OpenMods => *screen = Screen::Mods,
+        Action::ToggleMod(folder) => {
+            if let Some(i) = settings.disabled_mods.iter().position(|f| *f == folder) {
+                settings.disabled_mods.remove(i);
+            } else {
+                settings.disabled_mods.push(folder);
+            }
+            settings.save();
+        }
         Action::Quit => {
             exit.write(AppExit::Success);
         }
@@ -802,8 +916,18 @@ pub fn handle_actions(
             }
         }
         Action::Play(dir) => {
-            commands.insert_resource(PendingWorld(dir));
-            next.set(AppState::Loading);
+            let lacking = survivalforest_world::save::load_meta(&dir)
+                .map(|m| {
+                    survivalforest_core::modding::missing_ids(
+                        &m.mods,
+                        &survivalforest_core::modding::fingerprint(),
+                    )
+                })
+                .unwrap_or_default();
+            if lacking.is_empty() {
+                commands.insert_resource(PendingWorld(dir));
+                next.set(AppState::Loading);
+            }
         }
         Action::AskDelete(dir, name) => *screen = Screen::ConfirmDelete(dir, name),
         Action::Delete(dir) => {
@@ -854,6 +978,10 @@ pub fn handle_actions(
         }
         Action::InfoPanel => {
             settings.info_panel = !settings.info_panel;
+            settings.save();
+        }
+        Action::Compass => {
+            settings.compass = !settings.compass;
             settings.save();
         }
         Action::Effects(d) => {

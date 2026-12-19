@@ -45,6 +45,7 @@ mod tests {
             protocol: 1,
             game_version: "0.4.0".into(),
             name: "Ana".into(),
+            mods: vec!["ejemplo@1.0".into()],
         });
         let mut buf = Vec::new();
         write_frame(&mut buf, &m).unwrap();

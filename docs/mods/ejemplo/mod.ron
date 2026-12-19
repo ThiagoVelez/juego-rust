@@ -1,0 +1,7 @@
+// Datos del mod. El id usa minúsculas, cifras y _; es el prefijo de sus objetos.
+(
+    id: "ejemplo",
+    name: "Mod de ejemplo",
+    version: "1.0",
+    description: "Patacones, arepas y un machete de oro",
+)

@@ -1,0 +1,11 @@
+// Recetas del mod: pueden usar objetos del juego y del propio mod.
+(
+    crafting: [
+        (id: "ejemplo:masa", kind: Shapeless(["platano", "platano"]), output: ("ejemplo:masa", 1)),
+        (id: "ejemplo:machete_oro", kind: Shaped(rows: ["  G", " G ", "S  "], key: [('G', "gold_ingot"), ('S', "stick")]), output: ("ejemplo:machete_oro", 1)),
+    ],
+    smelting: [
+        (input: "platano_asado", output: "ejemplo:patacon", xp: 0.2),
+        (input: "ejemplo:masa", output: "ejemplo:arepa", xp: 0.2),
+    ],
+)

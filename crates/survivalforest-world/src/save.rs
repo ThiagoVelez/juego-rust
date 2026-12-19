@@ -19,6 +19,9 @@ pub struct WorldMeta {
     pub time_ticks: u64,
     /// Segundos desde 1970 (texto para que sea legible en el RON).
     pub created: String,
+    /// Mods con los que se jugó («id@versión»). Sin ellos el mundo no se abre.
+    #[serde(default)]
+    pub mods: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -97,6 +100,7 @@ pub fn create_world_in(root: &Path, name: &str, seed: u64, mode: GameMode) -> io
         mode,
         time_ticks: 1000,
         created,
+        mods: survivalforest_core::modding::fingerprint(),
     };
     save_meta(&dir, &meta)?;
     Ok(dir)
@@ -160,8 +164,13 @@ mod tests {
             ("Mi mundo", 42, GameMode::Creative)
         );
         m.time_ticks = 1234;
+        m.mods = vec!["ejemplo@1.0".into()];
         save_meta(&dir, &m).unwrap();
         assert_eq!(load_meta(&dir).unwrap().time_ticks, 1234);
+        assert_eq!(
+            load_meta(&dir).unwrap().mods,
+            vec!["ejemplo@1.0".to_string()]
+        );
         let p = PlayerSave {
             pos: [1.5, 80.0, -3.25],
             yaw: 0.5,
@@ -182,6 +191,7 @@ mod tests {
         .unwrap();
         let m = load_meta(d.path()).unwrap();
         assert_eq!((m.version, m.seed), (1, 5));
+        assert!(m.mods.is_empty(), "los mundos viejos no piden mods");
         save_meta(d.path(), &m).unwrap();
         assert_eq!(load_meta(d.path()).unwrap().version, 2);
     }

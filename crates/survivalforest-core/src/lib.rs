@@ -5,6 +5,7 @@ pub mod category;
 pub mod coords;
 pub mod item;
 pub mod mob;
+pub mod modding;
 pub mod mode;
 pub mod recipe;
 pub mod tuning;

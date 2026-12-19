@@ -158,6 +158,7 @@ pub fn apply_texture_pack(
     mut block_mats: bevy::prelude::ResMut<bevy::prelude::Assets<crate::render::BlockMaterial>>,
     mut images: bevy::prelude::ResMut<bevy::prelude::Assets<bevy::prelude::Image>>,
     icons: Option<bevy::prelude::ResMut<crate::hud::ItemIcons>>,
+    mods: Option<bevy::prelude::Res<crate::mods::ModList>>,
 ) {
     let now = settings.texture_pack.clone();
     let Some(prev) = last.replace(now.clone()) else {
@@ -176,7 +177,7 @@ pub fn apply_texture_pack(
         }
     }
     if let Some(mut icons) = icons {
-        icons.0 = crate::hud::item_icon_map(&mut images, pack.as_deref());
+        icons.0 = crate::hud::item_icon_map(&mut images, pack.as_deref(), mods.as_deref());
     }
 }
 

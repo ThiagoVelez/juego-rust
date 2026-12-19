@@ -82,6 +82,8 @@ fn material(key: &str) -> ([f32; 3], [f32; 3]) {
         (hex("#6f6a62"), hex("#a39c90"))
     } else if key.ends_with("_copper") {
         (hex("#b84a1a"), hex("#f07a30"))
+    } else if key.ends_with("_gold") || key.ends_with("_oro") {
+        (hex("#b8962e"), hex("#f2dc78"))
     } else {
         (hex("#a8a8b4"), hex("#eeeef4"))
     }
@@ -203,6 +205,35 @@ fn platano(a: &str, b: &str) -> Tile {
 }
 
 /// Icono de un objeto que no es bloque (None para los bloques y claves desconocidas).
+/// Icono para un objeto de mod sin PNG: una piedra redonda de un color propio de su clave.
+pub fn generic_icon(key: &str) -> Tile {
+    let h = key.bytes().fold(0x811c_9dc5u32, |h, b| {
+        (h ^ b as u32).wrapping_mul(0x0100_0193)
+    });
+    let hue = (h % 360) as f32;
+    let rgb = |l: f32| {
+        let c = 0.55 * (1.0 - (2.0 * l - 1.0).abs());
+        let x = c * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+        let (r, g, b) = match (hue / 60.0) as u32 {
+            0 => (c, x, 0.0),
+            1 => (x, c, 0.0),
+            2 => (0.0, c, x),
+            3 => (0.0, x, c),
+            4 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        let m = l - c / 2.0;
+        [(r + m) * 255.0, (g + m) * 255.0, (b + m) * 255.0]
+    };
+    let mut c = Canvas::new();
+    c.fill(rgb(0.38), rgb(0.62), h, |x, y| {
+        let (dx, dy) = (x - 16.0, y - 17.0);
+        dx * dx / 120.0 + dy * dy / 100.0 < 1.0
+    });
+    c.outline();
+    c.tile()
+}
+
 pub fn item_icon(key: &str) -> Option<Tile> {
     let it = item(item_by_key(key)?);
     if it.places.is_some() {

@@ -59,8 +59,36 @@ dejaría el mundo invisible. Se puede estudiar con los mods.
 
 ## 4. Mods (v0.6.0)
 
-Se diseña aparte, antes de construirlo, porque toca el registro de objetos, el
-guardado y la red (en LAN todos deben tener los mismos mods).
+Primera entrega: **mods de datos**, que no ejecutan código y por eso no pueden
+dañar la computadora de nadie.
+
+- Carpeta `<datos del juego>/mods/<carpeta>/`, con un `LEEME.txt` que se crea
+  solo. Ejemplo completo en `docs/mods/ejemplo/`.
+- `mod.ron`: `(id: "mimod", name: "Mi mod", version: "1.0", description: "")`.
+  El id usa minúsculas, cifras y `_`.
+- `items.ron`: objetos con el mismo formato que los del juego (herramientas,
+  comida, materiales, combustible). Las claves llevan el prefijo del mod:
+  `mimod:espada`. Así no chocan entre mods ni con el juego.
+- `recipes.ron`: `(crafting: [...], smelting: [...])`, el mismo formato que el
+  juego. Pueden usar objetos del juego y del propio mod.
+- `categories.ron`: pestaña de la lista creativa de cada objeto del mod.
+- `items/<nombre>.png`: icono de `mimod:<nombre>` (32×32 o 16×16). Sin icono,
+  se usa uno genérico.
+- Los objetos de los mods se añaden después de los del juego, así los números
+  internos de los objetos del juego no cambian.
+- Un mod con errores no se carga y la pantalla «Mods» del menú principal
+  explica por qué. Desde ahí se activan y desactivan; el cambio se aplica al
+  reiniciar el juego, porque los registros se arman al arrancar.
+- **Mundos**: cada mundo guarda la lista de mods con la que se jugó. Si falta
+  alguno, el mundo no se abre y se explica cuál falta (abrirlo sin él rompería
+  los objetos de ese mod).
+- **LAN**: el saludo lleva la lista de mods; si no coincide con la del
+  anfitrión, se rechaza con un mensaje que la nombra.
+
+Fuera de esta entrega: bloques nuevos (el registro de bloques y el array de
+texturas son fijos), criaturas nuevas (su aspecto está en código) y mods con
+código WASM. Estos últimos se diseñarán aparte: necesitan un intérprete
+aislado y una lista de lo que se les deja hacer.
 
 ## Fuera de alcance
 

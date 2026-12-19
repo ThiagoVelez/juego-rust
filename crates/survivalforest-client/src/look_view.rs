@@ -47,7 +47,7 @@ pub fn spawn_look(mut commands: Commands) {
             LookRoot,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(8),
+                top: px(74),
                 left: percent(50),
                 margin: UiRect::left(px(-130)),
                 width: px(260),
