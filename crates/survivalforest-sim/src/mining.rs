@@ -7,7 +7,7 @@ use survivalforest_core::item::{block_rules, item, item_by_key};
 use survivalforest_core::tuning::tuning;
 
 /// ¿La herramienta en la mano sirve para soltar este bloque (clase y nivel)?
-fn tool_ok(b: BlockId, held: Option<&ItemStack>) -> bool {
+pub fn tool_ok(b: BlockId, held: Option<&ItemStack>) -> bool {
     let r = block_rules(b);
     let Some(class) = r.tool else { return true };
     let t = held.and_then(|h| item(h.item).tool.as_ref());
