@@ -5240,6 +5240,7 @@ dependencies = [
 name = "survivalforest-world"
 version = "0.2.0"
 dependencies = [
+ "glam",
  "log",
  "lz4_flex",
  "noise",

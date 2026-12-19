@@ -363,6 +363,7 @@ pub fn open_screens(
     mut open: ResMut<OpenRequest>,
     mut ui: ResMut<UiOpen>,
     mut esc: ResMut<EscConsumed>,
+    world: Option<Res<crate::streaming::World>>,
     mut cursor: Single<&mut CursorOptions>,
     q: Single<&WorldPos, With<Player>>,
 ) {
@@ -384,7 +385,15 @@ pub fn open_screens(
                 GRINDSTONE => GameScreen::Grindstone(pos),
                 _ => GameScreen::None,
             };
-            ex.be.on_placed(pos, b);
+            match (&world, b) {
+                // Un baúl de vereda se llena con su botín la primera vez que se abre.
+                (Some(w), CHEST) => {
+                    let gen_ = w.gen_.clone();
+                    ex.be
+                        .open_or_loot(pos, |p| gen_.is_village_chest(p), gen_.seed);
+                }
+                _ => ex.be.on_placed(pos, b),
+            }
         }
     } else if keys.just_pressed(KeyCode::KeyE) {
         if ss.screen == GameScreen::None {

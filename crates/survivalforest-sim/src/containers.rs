@@ -32,6 +32,23 @@ impl BlockEntities {
         }
     }
 
+    /// Contenido del baúl en `pos` para abrirlo. Si aún no tiene y es un baúl de vereda
+    /// (`is_loot`), se llena con su botín una sola vez; si no, queda vacío.
+    pub fn open_or_loot(
+        &mut self,
+        pos: BlockPos,
+        is_loot: impl Fn(BlockPos) -> bool,
+        seed: u64,
+    ) -> &mut BlockEntity {
+        self.0.entry(pos).or_insert_with(|| {
+            BlockEntity::Chest(if is_loot(pos) {
+                crate::loot::village_chest(seed, pos)
+            } else {
+                Chest::default()
+            })
+        })
+    }
+
     /// Al romper el bloque, su contenido cae al suelo.
     pub fn on_broken(&mut self, pos: BlockPos, ground: &mut GroundItems) {
         let at = DVec3::new(pos.x as f64 + 0.5, pos.y as f64 + 0.5, pos.z as f64 + 0.5);

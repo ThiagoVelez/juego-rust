@@ -10,6 +10,7 @@ pub mod fire;
 pub mod furnace;
 pub mod grindstone;
 pub mod inventory;
+pub mod loot;
 pub mod mining;
 pub mod mobs;
 pub mod persist;

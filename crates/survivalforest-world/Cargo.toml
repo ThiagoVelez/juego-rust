@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 survivalforest-core = { path = "../survivalforest-core" }
 serde.workspace = true
+glam = "0.33"
 noise = "0.9"
 lz4_flex = "0.11"
 postcard = { version = "1", features = ["use-std"] }
