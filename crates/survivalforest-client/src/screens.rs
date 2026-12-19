@@ -5,6 +5,7 @@ use crate::survival::{PlayerState, WorldExtras};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use survivalforest_core::BlockPos;
+use survivalforest_core::category::{ItemCategory, items_in};
 use survivalforest_core::item::{ItemId, item, item_by_key};
 use survivalforest_core::recipe::smelt_recipes;
 use survivalforest_core::tuning::tuning;
@@ -36,6 +37,22 @@ pub struct ScreenState {
     pub grid: Vec<Option<ItemStack>>,
     pub grind: Option<ItemStack>,
     pub message: Option<String>,
+    /// Pestaña y página de la lista creativa.
+    pub creative_tab: ItemCategory,
+    pub creative_page: usize,
+}
+
+/// Objetos por página de la lista creativa (12 columnas × 5 filas).
+pub const CREATIVE_COLS: usize = 12;
+pub const CREATIVE_PER_PAGE: usize = CREATIVE_COLS * 5;
+
+/// Los objetos de una página y cuántas páginas hay (al menos una).
+pub fn creative_page(ids: &[ItemId], page: usize) -> (&[ItemId], usize) {
+    let pages = ids.len().div_ceil(CREATIVE_PER_PAGE).max(1);
+    let p = page.min(pages - 1);
+    let a = (p * CREATIVE_PER_PAGE).min(ids.len());
+    let b = (a + CREATIVE_PER_PAGE).min(ids.len());
+    (&ids[a..b], pages)
 }
 
 impl Default for ScreenState {
@@ -45,11 +62,20 @@ impl Default for ScreenState {
             grid: vec![None; 9],
             grind: None,
             message: None,
+            creative_tab: ItemCategory::Construction,
+            creative_page: 0,
         }
     }
 }
 
 impl ScreenState {
+    pub fn select_tab(&mut self, c: ItemCategory) {
+        self.creative_tab = c;
+        self.creative_page = 0;
+    }
+    pub fn creative_items(&self) -> Vec<ItemId> {
+        items_in(self.creative_tab)
+    }
     pub fn grid_w(&self) -> usize {
         if matches!(self.screen, GameScreen::Table(_)) {
             3
@@ -320,7 +346,6 @@ use bevy::ui_widgets::{Activate, Button, observe};
 use bevy::window::{CursorGrabMode, CursorOptions};
 use survivalforest_core::GameMode;
 use survivalforest_core::block::{CHEST, CRAFTING_TABLE, FURNACE, FURNACE_LIT, GRINDSTONE};
-use survivalforest_core::item::items;
 
 const PANEL: Color = Color::srgba(0.33, 0.23, 0.14, 0.96);
 const PANEL_EDGE: Color = Color::srgb(0.2, 0.13, 0.08);
@@ -550,13 +575,15 @@ pub fn build_screen(
     mut commands: Commands,
     ss: Res<ScreenState>,
     st: Res<PlayerState>,
-    mut last: Local<GameScreen>,
+    icons: Res<ItemIcons>,
+    mut last: Local<(GameScreen, Option<ItemCategory>, usize)>,
     roots: Query<Entity, With<ScreenRoot>>,
 ) {
-    if ss.screen == *last && !roots.is_empty() == (ss.screen != GameScreen::None) {
+    let key = (ss.screen, Some(ss.creative_tab), ss.creative_page);
+    if key == *last && !roots.is_empty() == (ss.screen != GameScreen::None) {
         return;
     }
-    *last = ss.screen;
+    *last = key;
     for e in &roots {
         commands.entity(e).despawn();
     }
@@ -725,23 +752,7 @@ pub fn build_screen(
                         panel.spawn((MessageText, title("", 14.0)));
                     }
                     GameScreen::CreativeList => {
-                        panel.spawn(title("Todos los objetos", 18.0));
-                        let ids: Vec<ItemId> = items().iter().map(|i| i.id).collect();
-                        panel
-                            .spawn(Node {
-                                flex_direction: FlexDirection::Column,
-                                row_gap: px(4),
-                                ..default()
-                            })
-                            .with_children(|c| {
-                                for chunk in ids.chunks(12) {
-                                    c.spawn(row()).with_children(|rw| {
-                                        for id in chunk {
-                                            rw.spawn(slot(SlotTarget::Creative(*id)));
-                                        }
-                                    });
-                                }
-                            });
+                        spawn_creative(panel, &ss, &icons);
                     }
                     _ => {}
                 }
@@ -779,6 +790,108 @@ pub fn build_screen(
                 GlobalZIndex(21),
             ));
         });
+}
+
+/// Botón de las pantallas que conserva su color (el menú no le aplica su color al pasar).
+#[derive(Component)]
+pub struct KeepColor;
+
+/// Botón pequeño de las pestañas y las páginas.
+fn tab_button(selected: bool) -> impl Bundle {
+    (
+        Button,
+        KeepColor,
+        Hovered::default(),
+        Node {
+            column_gap: px(6),
+            padding: UiRect::axes(px(10), px(5)),
+            border: UiRect::all(px(2)),
+            border_radius: BorderRadius::all(px(7)),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(if selected { PANEL_EDGE } else { SLOT_BG }),
+        BorderColor::all(if selected { INK } else { PANEL_EDGE }),
+    )
+}
+
+/// Lista creativa: pestañas por categoría, la rejilla de la página y las flechas de página.
+fn spawn_creative(panel: &mut ChildSpawnerCommands, ss: &ScreenState, icons: &ItemIcons) {
+    panel
+        .spawn(Node {
+            column_gap: px(6),
+            row_gap: px(6),
+            flex_wrap: FlexWrap::Wrap,
+            justify_content: JustifyContent::Center,
+            max_width: px(CREATIVE_COLS as f32 * 48.0),
+            ..default()
+        })
+        .with_children(|tabs| {
+            for c in ItemCategory::ALL {
+                let icon = item_by_key(c.icon_key()).and_then(|id| icons.0.get(&id).cloned());
+                tabs.spawn((
+                    tab_button(c == ss.creative_tab),
+                    observe(move |_: On<Activate>, mut ss: ResMut<ScreenState>| ss.select_tab(c)),
+                ))
+                .with_children(|b| {
+                    if let Some(h) = icon {
+                        b.spawn((
+                            ImageNode::new(h),
+                            Node {
+                                width: px(22),
+                                height: px(22),
+                                ..default()
+                            },
+                        ));
+                    }
+                    b.spawn(title(c.name_es(), 15.0));
+                });
+            }
+        });
+    let ids = ss.creative_items();
+    let (page, pages) = creative_page(&ids, ss.creative_page);
+    panel
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4),
+            min_height: px(5.0 * 48.0),
+            ..default()
+        })
+        .with_children(|c| {
+            for chunk in page.chunks(CREATIVE_COLS) {
+                c.spawn(row()).with_children(|rw| {
+                    for id in chunk {
+                        rw.spawn(slot(SlotTarget::Creative(*id)));
+                    }
+                });
+            }
+        });
+    if pages > 1 {
+        let at = ss.creative_page.min(pages - 1);
+        panel
+            .spawn(Node {
+                column_gap: px(12),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|r| {
+                r.spawn((
+                    tab_button(false),
+                    observe(|_: On<Activate>, mut ss: ResMut<ScreenState>| {
+                        ss.creative_page = ss.creative_page.saturating_sub(1)
+                    }),
+                    children![title("<", 15.0)],
+                ));
+                r.spawn(title(format!("Página {} de {}", at + 1, pages), 14.0));
+                r.spawn((
+                    tab_button(false),
+                    observe(move |_: On<Activate>, mut ss: ResMut<ScreenState>| {
+                        ss.creative_page = (ss.creative_page + 1).min(pages - 1)
+                    }),
+                    children![title(">", 15.0)],
+                ));
+            });
+    }
 }
 
 fn stack_at(
@@ -1003,6 +1116,45 @@ mod tests {
 
     fn st(k: &str, n: u16) -> Option<ItemStack> {
         Some(ItemStack::new(item_by_key(k).unwrap(), n))
+    }
+
+    #[test]
+    fn choosing_a_tab_resets_the_page() {
+        let mut ss = ScreenState {
+            creative_page: 3,
+            ..Default::default()
+        };
+        assert_eq!(ss.creative_tab, ItemCategory::Construction);
+        ss.select_tab(ItemCategory::Tools);
+        assert_eq!(ss.creative_tab, ItemCategory::Tools);
+        assert_eq!(ss.creative_page, 0);
+    }
+
+    #[test]
+    fn creative_page_slices_and_clamps() {
+        let ids: Vec<ItemId> = (0..130).map(ItemId).collect();
+        let (first, pages) = creative_page(&ids, 0);
+        assert_eq!(pages, 3);
+        assert_eq!(first.len(), CREATIVE_PER_PAGE);
+        assert_eq!(first[0], ItemId(0));
+        let (last, _) = creative_page(&ids, 2);
+        assert_eq!(last.len(), 130 - 2 * CREATIVE_PER_PAGE);
+        let (clamped, _) = creative_page(&ids, 9);
+        assert_eq!(clamped, last, "una página de más muestra la última");
+        let (none, p) = creative_page(&[], 0);
+        assert!(none.is_empty());
+        assert_eq!(p, 1);
+    }
+
+    #[test]
+    fn creative_tab_shows_only_its_items() {
+        let ss = ScreenState {
+            creative_tab: ItemCategory::Food,
+            ..Default::default()
+        };
+        let ids = ss.creative_items();
+        assert!(ids.contains(&item_by_key("platano").unwrap()));
+        assert!(!ids.contains(&item_by_key("pick_wood").unwrap()));
     }
 
     #[test]

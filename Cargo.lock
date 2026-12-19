@@ -5196,10 +5196,11 @@ checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
 name = "survivalforest-client"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "bevy",
  "lz4_flex",
+ "png",
  "postcard",
  "ron",
  "serde",
@@ -5212,7 +5213,7 @@ dependencies = [
 
 [[package]]
 name = "survivalforest-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "ron",
  "serde",
@@ -5220,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "survivalforest-net"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glam",
  "postcard",
@@ -5231,7 +5232,7 @@ dependencies = [
 
 [[package]]
 name = "survivalforest-release"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5241,7 +5242,7 @@ dependencies = [
 
 [[package]]
 name = "survivalforest-sim"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glam",
  "ron",
@@ -5253,7 +5254,7 @@ dependencies = [
 
 [[package]]
 name = "survivalforest-world"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glam",
  "log",

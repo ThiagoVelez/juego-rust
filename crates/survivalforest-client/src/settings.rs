@@ -20,6 +20,16 @@ pub struct Settings {
     /// Nombre en las partidas LAN (hasta 16 caracteres).
     #[serde(default = "default_name")]
     pub player_name: String,
+    /// Carpeta del TexturePack elegido (`None` = texturas originales).
+    #[serde(default)]
+    pub texture_pack: Option<String>,
+    /// Efectos gráficos: 0 Apagados, 1 Suaves, 2 Completos.
+    #[serde(default = "default_effects")]
+    pub effects: u8,
+}
+
+fn default_effects() -> u8 {
+    1
 }
 
 pub const MAX_NAME: usize = 16;
@@ -63,6 +73,8 @@ impl Default for Settings {
             volume: default_volume(),
             info_panel: true,
             player_name: default_name(),
+            texture_pack: None,
+            effects: default_effects(),
         }
     }
 }
@@ -74,6 +86,7 @@ impl Settings {
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
         self.volume = self.volume.clamp(0.0, 1.0);
         self.player_name = valid_name(&self.player_name);
+        self.effects = self.effects.min(2);
         self
     }
 
@@ -146,8 +159,11 @@ mod tests {
             volume: 3.0,
             info_panel: true,
             player_name: "  ".into(),
+            texture_pack: None,
+            effects: 7,
         }
         .clamped();
+        assert_eq!(s.effects, 2);
         assert_eq!(s.volume, 1.0);
         assert_eq!(s.view_distance, 32);
         assert_eq!(s.fov, 110.0);
@@ -167,6 +183,21 @@ mod tests {
         assert_eq!(s.volume, 0.8);
         assert!(s.info_panel, "los ajustes viejos traen el panel encendido");
         assert!(s.player_name.starts_with("Jugador") && s.player_name.chars().count() == 10);
+        assert_eq!(
+            s.texture_pack, None,
+            "los ajustes viejos usan las texturas originales"
+        );
+    }
+
+    #[test]
+    fn texture_pack_survives_save_format() {
+        let s = Settings {
+            texture_pack: Some("pastel".into()),
+            ..Settings::default()
+        };
+        let t = ron::ser::to_string(&s).unwrap();
+        let back: Settings = ron::from_str(&t).unwrap();
+        assert_eq!(back.texture_pack.as_deref(), Some("pastel"));
     }
 
     #[test]

@@ -101,6 +101,8 @@ pub enum Action {
     Volume(i32),
     InfoPanel,
     Sensitivity(i32),
+    TexturePack(i32),
+    Effects(i32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -181,7 +183,12 @@ fn card(width: f32) -> Node {
     }
 }
 
-pub fn hover_colors(mut q: Query<(&Hovered, &mut BackgroundColor), With<Button>>) {
+pub fn hover_colors(
+    mut q: Query<
+        (&Hovered, &mut BackgroundColor),
+        (With<Button>, Without<crate::screens::KeepColor>),
+    >,
+) {
     for (h, mut bg) in &mut q {
         let base = bg.0.alpha();
         if h.get() {
@@ -268,7 +275,7 @@ pub fn rebuild_menu(
             .spawn((card(420.0), BackgroundColor(CARD)))
             .with_children(|c| {
                 c.spawn(txt("SurvivalForest", 46.0, TEXT));
-                c.spawn(txt("Etapa 4 - herramientas y LAN", 15.0, MUTED));
+                c.spawn(txt("Etapa 5 - plataforma", 15.0, MUTED));
                 c.spawn(Node {
                     height: px(10),
                     ..default()
@@ -467,6 +474,31 @@ pub fn rebuild_menu(
                         format!("Sensibilidad del ratón: {:.1}", s.sensitivity),
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
+                    ));
+                    c.spawn(row(
+                        format!(
+                            "Efectos gráficos: {}",
+                            crate::effects::level_name(s.effects)
+                        ),
+                        Action::Effects(-1),
+                        Action::Effects(1),
+                    ));
+                    let packs = crate::texture_pack::list_packs(&crate::texture_pack::packs_dir());
+                    let pack_name = s
+                        .texture_pack
+                        .as_deref()
+                        .and_then(|f| packs.iter().find(|p| p.folder == f))
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| "Originales".into());
+                    c.spawn(row(
+                        format!("Texturas: {pack_name}"),
+                        Action::TexturePack(-1),
+                        Action::TexturePack(1),
+                    ));
+                    c.spawn(txt(
+                        format!("Paquetes en {}", crate::texture_pack::packs_dir().display()),
+                        12.0,
+                        MUTED,
                     ));
                     c.spawn(button("Listo", Action::Back, 300.0, false));
                 })
@@ -822,6 +854,17 @@ pub fn handle_actions(
         }
         Action::InfoPanel => {
             settings.info_panel = !settings.info_panel;
+            settings.save();
+        }
+        Action::Effects(d) => {
+            settings.effects =
+                (settings.effects as i32 + d).rem_euclid(crate::effects::LEVELS as i32) as u8;
+            settings.save();
+        }
+        Action::TexturePack(d) => {
+            let packs = crate::texture_pack::list_packs(&crate::texture_pack::packs_dir());
+            settings.texture_pack =
+                crate::texture_pack::next_pack(settings.texture_pack.as_deref(), &packs, d);
             settings.save();
         }
         Action::Sensitivity(d) => {
