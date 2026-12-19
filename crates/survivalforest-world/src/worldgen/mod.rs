@@ -4,13 +4,14 @@ mod biome;
 mod carve;
 mod climate;
 mod features;
+pub mod villages;
 
 pub use biome::Biome;
 
 use crate::ChunkColumn;
 use climate::{Climate, ClimateSample};
 use survivalforest_core::block::{BEDROCK, GRAVEL, ICE, STONE, WATER};
-use survivalforest_core::{CHUNK, ChunkPos, LocalPos, MIN_Y};
+use survivalforest_core::{BlockPos, CHUNK, ChunkPos, LocalPos, MIN_Y};
 
 pub const SEA_LEVEL: i32 = 62;
 
@@ -126,8 +127,15 @@ impl WorldGen {
         carve::place_ores(&mut col, self.seed);
         col.rebuild_heightmap();
         features::decorate(&mut col, self);
+        villages::build(&mut col, self);
         col.rebuild_heightmap();
         col
+    }
+
+    /// ¿Es `p` el baúl de una vereda (que se llena la primera vez que se abre)?
+    pub fn is_village_chest(&self, p: BlockPos) -> bool {
+        let cell = villages::cell_of(p.chunk());
+        villages::plan(self, cell).is_some_and(|v| v.houses.iter().any(|h| h.chest == Some(p)))
     }
 }
 

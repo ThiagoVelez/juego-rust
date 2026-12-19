@@ -6,8 +6,8 @@ use super::climate::mix;
 use super::{Biome, SEA_LEVEL, WorldGen};
 use crate::ChunkColumn;
 use survivalforest_core::block::{
-    AIR, BAMBOO, BLACKBERRY_BUSH, COFFEE_BUSH, FRAILEJON, GRASS, GUAVA_LEAVES, LEAVES, LOG,
-    PLATANERA,
+    AIR, BAMBOO, BEEHIVE, BLACKBERRY_BUSH, COFFEE_BUSH, FRAILEJON, GRASS, GUAVA_LEAVES, LEAVES,
+    LOG, PLATANERA,
 };
 use survivalforest_core::{BlockId, LocalPos, MIN_Y};
 
@@ -21,7 +21,8 @@ fn put(col: &mut ChunkColumn, x: i32, y: i32, z: i32, b: BlockId, only_air: bool
     }
 }
 
-fn tree(col: &mut ChunkColumn, x: i32, y: i32, z: i32, rng: &mut Rng) {
+/// Árbol de copa redonda. Devuelve la altura del tronco.
+fn tree(col: &mut ChunkColumn, x: i32, y: i32, z: i32, rng: &mut Rng) -> i32 {
     let th = rng.range(4, 7);
     for t in 1..=th {
         put(col, x, y + t, z, LOG, false);
@@ -42,6 +43,7 @@ fn tree(col: &mut ChunkColumn, x: i32, y: i32, z: i32, rng: &mut Rng) {
             }
         }
     }
+    th
 }
 
 /// Guayabo: tronco corto y copa pequeña de hojas de guayabo.
@@ -117,7 +119,17 @@ pub fn decorate(col: &mut ChunkColumn, wg: &WorldGen) {
                 _ => 0.0,
             };
             if inside && rng.chance(tree_p) {
-                tree(col, lx, h, lz, &mut rng);
+                let th = tree(col, lx, h, lz, &mut rng);
+                if matches!(biome, Biome::Rainforest | Biome::CoffeeMountain) && th >= 5 {
+                    // Colmena colgada junto al tronco, bajo la copa (semilla propia).
+                    let mut bee = Rng::new(mix(
+                        wg.seed ^ 0xBEE5,
+                        ((wx as i64 as u64) << 32) ^ (wz as i64 as u64 & 0xFFFF_FFFF),
+                    ));
+                    if bee.chance(0.25) {
+                        put(col, lx + 1, h + th - 3, lz, BEEHIVE, false);
+                    }
+                }
                 continue;
             }
             match biome {
@@ -241,5 +253,42 @@ mod food_tests {
             count_in(11, &[Biome::Rainforest], PLATANERA, 3),
             count_in(11, &[Biome::Rainforest], PLATANERA, 3)
         );
+    }
+
+    #[test]
+    fn beehives_hang_from_trees() {
+        use survivalforest_core::block::{BEEHIVE, LEAVES, LOG};
+        let wg = WorldGen::new(21);
+        let mut found = 0;
+        for cz in -12..12 {
+            for cx in -12..12 {
+                let col = wg.generate(survivalforest_core::ChunkPos::new(cx, cz));
+                let o = col.pos.origin();
+                for z in 0..16 {
+                    for x in 0..16 {
+                        for y in 60..200 {
+                            let p = BlockPos::new(o.x + x, y, o.z + z);
+                            if col.get(p.local()) != BEEHIVE {
+                                continue;
+                            }
+                            found += 1;
+                            let near = |dx: i32, dy: i32, dz: i32| {
+                                let q = BlockPos::new(p.x + dx, p.y + dy, p.z + dz);
+                                q.chunk() == col.pos && [LOG, LEAVES].contains(&col.get(q.local()))
+                            };
+                            assert!(
+                                near(-1, 0, 0)
+                                    || near(1, 0, 0)
+                                    || near(0, 0, -1)
+                                    || near(0, 0, 1)
+                                    || near(0, 1, 0),
+                                "colmena suelta en {p:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(found > 0);
     }
 }

@@ -30,6 +30,14 @@ impl Aabb {
             max: feet + DVec3::new(h, PLAYER_HEIGHT, h),
         }
     }
+    /// Caja de ancho `w` y alto `h` con los pies en `feet`.
+    pub fn sized(feet: DVec3, w: f64, h: f64) -> Self {
+        let r = w / 2.0;
+        Aabb {
+            min: feet - DVec3::new(r, 0.0, r),
+            max: feet + DVec3::new(r, h, r),
+        }
+    }
     pub fn feet(&self) -> DVec3 {
         DVec3::new(
             (self.min.x + self.max.x) / 2.0,

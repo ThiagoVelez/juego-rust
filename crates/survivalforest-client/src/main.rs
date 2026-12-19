@@ -7,11 +7,13 @@
     clippy::type_complexity
 )]
 
+mod audio;
 mod drops_view;
 mod hud;
 mod icons;
 mod interact;
 mod menu;
+mod mobs_view;
 mod player;
 mod render;
 mod screens;
@@ -21,6 +23,7 @@ mod sky;
 mod streaming;
 mod survival;
 mod textures;
+mod weather_view;
 
 use bevy::diagnostic::FrameTimeDiagnosticsPlugin;
 use bevy::prelude::*;
@@ -42,6 +45,13 @@ fn arg_after(name: &str) -> Option<String> {
 }
 
 fn main() {
+    if let Some(dir) = arg_after("--exportar-sonidos") {
+        match audio::export_all(std::path::Path::new(&dir)) {
+            Ok(n) => println!("{n} sonidos escritos en {dir}"),
+            Err(e) => eprintln!("No se pudieron escribir los sonidos: {e}"),
+        }
+        return;
+    }
     let smoke = std::env::args().any(|a| a == "--smoke").then(|| {
         arg_after("--smoke")
             .and_then(|s| s.parse().ok())
@@ -98,6 +108,9 @@ fn main() {
         (
             session::leave_world.run_if(resource_exists::<World>),
             drops_view::despawn_drops,
+            mobs_view::despawn_mobs,
+            weather_view::despawn_weather,
+            remove_weather_assets,
             screens::reset_screens,
             session::spawn_menu_camera,
             menu::on_enter_menu,
@@ -110,7 +123,11 @@ fn main() {
     )
     .add_systems(
         OnEnter(AppState::InGame),
-        (menu::on_enter_game, hud::spawn_hud),
+        (
+            menu::on_enter_game,
+            hud::spawn_hud,
+            weather_view::spawn_weather.run_if(not(resource_exists::<weather_view::WeatherAssets>)),
+        ),
     )
     .add_systems(OnExit(AppState::InGame), hud::despawn_hud)
     .add_systems(OnEnter(AppState::Paused), menu::on_enter_pause)
@@ -120,6 +137,7 @@ fn main() {
         (
             player::physics_step,
             survival::survival_step,
+            survival::life_step,
             sky::advance_time,
         )
             .chain()
@@ -161,6 +179,8 @@ fn main() {
             interact::drop_held,
             interact::draw_outline,
             drops_view::sync_drops,
+            mobs_view::sync_mobs,
+            weather_view::update_weather,
             hud::update_hud,
             screens::open_screens,
             screens::build_screen,
@@ -195,12 +215,24 @@ fn main() {
             ),
         )
         .expect("fuente");
+    audio::register(&mut app);
+    app.add_systems(Update, (audio::play_sounds, audio::update_loops))
+        .add_systems(
+            OnEnter(AppState::InGame),
+            audio::spawn_loops.run_if(|q: Query<(), With<audio::WeatherLoop>>| q.is_empty()),
+        )
+        .add_systems(OnEnter(AppState::Menu), audio::despawn_loops);
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)
             .add_systems(Update, (shot_setup, smoke_test));
     }
     app.run();
+}
+
+/// Al volver al menú se quitan las partículas del clima (se crean al entrar de nuevo).
+fn remove_weather_assets(mut commands: Commands) {
+    commands.remove_resource::<weather_view::WeatherAssets>();
 }
 
 /// Carpeta `assets`: junto al ejecutable o, en desarrollo, en la raíz del repositorio.

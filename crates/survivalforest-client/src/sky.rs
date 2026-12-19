@@ -121,10 +121,19 @@ pub fn apply_time(
     vd: Res<crate::streaming::ViewDistance>,
     mut dome: Query<&mut Transform, With<SkyDome>>,
     cams: Query<&GlobalTransform, (With<Camera3d>, Without<SkyDome>)>,
+    look: Option<Res<crate::weather_view::WeatherLook>>,
 ) {
     let wt = gt.time;
+    let look = look.map(|l| *l).unwrap_or_default();
     let (zen, hor) = wt.sky_colors();
-    let (zen, hor) = (lin(zen), lin(hor));
+    // Nubes de lluvia: el cielo se vuelve gris; un rayo lo ilumina un instante.
+    let grey = |c: [f32; 3]| {
+        let l = (c[0] + c[1] + c[2]) / 3.0 * 0.7;
+        let d = look.dark.clamp(0.0, 1.0) * 1.6;
+        let mix = |v: f32| v + (l - v) * d.min(1.0) + look.flash * 0.6;
+        [mix(c[0]), mix(c[1]), mix(c[2])]
+    };
+    let (zen, hor) = (lin(grey(zen)), lin(grey(hor)));
     let sun = wt.sun_dir();
     let o = origin.0.origin();
     if let Some(mut m) = sky_mats.get_mut(&sky.0) {
@@ -139,8 +148,9 @@ pub fn apply_time(
         };
     }
     // Solo se escriben los materiales de bloques cuando algo cambia de verdad.
-    let (near, far) = crate::render::fog_range(vd.0);
-    let sun_light = quantize(wt.sun_light());
+    let (near, far) = crate::render::fog_range(vd.0, look.fog);
+    let sun_light =
+        quantize((wt.sun_light() * (1.0 - 0.5 * look.dark) + look.flash * 0.5).min(1.2));
     let fog = Vec4::new(
         quantize(hor.red),
         quantize(hor.green),

@@ -10,13 +10,14 @@ use bevy::window::CursorOptions;
 use survivalforest_core::block::{
     self, AIR, BlockId, CHEST, CRAFTING_TABLE, FURNACE, FURNACE_LIT, GRINDSTONE,
 };
-use survivalforest_core::item::{item, item_for_block};
+use survivalforest_core::item::{attack_damage, item, item_for_block};
 use survivalforest_core::tuning::tuning;
 use survivalforest_core::{BlockPos, GameMode};
 use survivalforest_sim::drops::scatter;
 use survivalforest_sim::edit::{can_break, can_place};
 use survivalforest_sim::inventory::{HOTBAR_SLOTS, ItemStack};
 use survivalforest_sim::mining::{break_time, drops_for, wear_tool};
+use survivalforest_sim::mobs::combat::{attack_wear, pick_target};
 use survivalforest_sim::physics::{Aabb, EYE_HEIGHT};
 use survivalforest_sim::raycast::{Hit, REACH_CREATIVE, REACH_SURVIVAL, raycast};
 
@@ -159,9 +160,12 @@ pub fn edit_blocks(
     mut open: ResMut<OpenRequest>,
     mut world: ResMut<World>,
     mut remesh: MessageWriter<RemeshRequest>,
-    q: Single<&WorldPos, With<Player>>,
+    q: Single<(&Player, &WorldPos)>,
     mut was_captured: Local<bool>,
+    mut sound_out: MessageWriter<crate::audio::PlaySound>,
+    mut last_attack: Local<f32>,
 ) {
+    let (player, wp) = *q;
     let captured = mouse_captured(&cursor);
     // El clic que captura el ratón no edita.
     let active = captured && *was_captured && !ui.0 && !st.dead;
@@ -173,6 +177,62 @@ pub fn edit_blocks(
     }
     let dt = time.delta_secs();
     let mode = mode.0;
+    // Criatura mirada (solo si está más cerca que el bloque mirado).
+    let eye = wp.pos + DVec3::new(0.0, EYE_HEIGHT, 0.0);
+    let look = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0) * Vec3::NEG_Z;
+    let look = DVec3::new(look.x as f64, look.y as f64, look.z as f64);
+    let reach = if mode == GameMode::Creative {
+        REACH_CREATIVE
+    } else {
+        REACH_SURVIVAL
+    };
+    let mob = pick_target(ex.mobs.raycast(eye, look, reach), target.0.map(|h| h.dist));
+    if let Some(id) = mob {
+        let now = time.elapsed_secs();
+        if mouse.just_pressed(MouseButton::Left) && now - *last_attack >= tuning().hit_cooldown {
+            *last_attack = now;
+            let held = st.inv.held().map(|h| h.item);
+            let ev = ex.mobs.hit(id, attack_damage(held), eye, 0);
+            if mode == GameMode::Survival && !ev.is_empty() {
+                let slot = st.inv.selected as usize;
+                attack_wear(&mut st.inv, slot);
+            }
+            let mut sounds = Vec::new();
+            let mut vel = DVec3::ZERO;
+            crate::survival::apply_mob_events(
+                ev,
+                &mut st,
+                &mut ex,
+                mode,
+                &mut vel,
+                wp.pos,
+                &mut sounds,
+            );
+            for snd in sounds {
+                sound_out.write(snd);
+            }
+            st.breaking = None;
+            return;
+        }
+        if mouse.just_pressed(MouseButton::Right)
+            && let Some(h) = st.inv.held().map(|h| h.item)
+            && ex.mobs.feed(id, h)
+        {
+            if mode == GameMode::Survival
+                && let Some(s) = st.inv.held_mut()
+            {
+                s.count -= 1;
+                if s.count == 0 {
+                    *st.inv.held_mut() = None;
+                }
+            }
+            return;
+        }
+        if mouse.pressed(MouseButton::Left) {
+            st.breaking = None;
+            return;
+        }
+    }
     // Comer: mantener el clic derecho con comida en la mano.
     let food = st.inv.held().and_then(|h| item(h.item).food.clone());
     if let (Some(f), true) = (food.as_ref(), mouse.pressed(MouseButton::Right)) {
@@ -263,7 +323,7 @@ pub fn edit_blocks(
         return;
     };
     let pos = hit.block.offset(hit.face.x, hit.face.y, hit.face.z);
-    if can_place(&*world, pos, &Aabb::player(q.pos)).is_ok()
+    if can_place(&*world, pos, &Aabb::player(wp.pos)).is_ok()
         && set_block(&mut world, pos, place, &mut remesh)
     {
         ex.be.on_placed(pos, place);

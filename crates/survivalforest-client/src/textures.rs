@@ -132,6 +132,7 @@ fn paint(name: &str, s: u32) -> Tile {
             | "platanera"
             | "blackberry_bush"
             | "guava_leaves"
+            | "fire"
     );
     for y in 0..T {
         for x in 0..T {
@@ -575,6 +576,38 @@ fn paint(name: &str, s: u32) -> Tile {
                         };
                         rgba(shade(c, 0.9 + (1.0 - d1) * 0.15))
                     }
+                }
+                "fire" => {
+                    // Lenguas de fuego que suben desde abajo: rojo teja, naranja y amarillo.
+                    let tongue = 0.55 + 0.45 * (fx * 0.55 + vn(fx, 0.0, 3.0, s) * 5.0).sin();
+                    let top = T as f32 * (1.0 - tongue * (0.55 + 0.4 * vn(fx, fy, 6.0, s)));
+                    if fy < top {
+                        [0.0; 4]
+                    } else {
+                        let k = ((fy - top) / (T as f32 - top + 0.01)).clamp(0.0, 1.0);
+                        let c = if k < 0.35 {
+                            mix3(hex("#b5341e"), hex("#e86a1c"), k / 0.35)
+                        } else {
+                            mix3(hex("#e86a1c"), hex("#ffd75a"), (k - 0.35) / 0.65)
+                        };
+                        rgba(c)
+                    }
+                }
+                "beehive_top" | "beehive_side" => {
+                    // Colmena de barro y fibra: anillos horizontales y, de lado, una entrada oscura.
+                    let ring = ((fy / 4.0).fract() < 0.22) as u8 as f32;
+                    let mut c = mix3(hex("#b8863e"), hex("#d9ad5c"), n);
+                    c = shade(c, 1.0 - ring * 0.25);
+                    if name == "beehive_side"
+                        && ((fx - 16.0) / 4.0).powi(2) + ((fy - 20.0) / 3.0).powi(2) < 1.0
+                    {
+                        c = hex("#2e1d0e");
+                    }
+                    if name == "beehive_top" {
+                        let d = ((fx - 16.0).powi(2) + (fy - 16.0).powi(2)).sqrt();
+                        c = shade(c, if (d / 3.0).fract() < 0.25 { 0.8 } else { 1.0 });
+                    }
+                    rgba(c)
                 }
                 _ => [255.0, 0.0, 255.0, 255.0],
             };

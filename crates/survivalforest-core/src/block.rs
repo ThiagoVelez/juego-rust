@@ -67,6 +67,9 @@ pub const TILE_NAMES: &[&str] = &[
     "platanera",
     "blackberry_bush",
     "guava_leaves",
+    "fire",
+    "beehive_top",
+    "beehive_side",
 ];
 
 const fn t(name: &str) -> u16 {
@@ -143,6 +146,8 @@ blocks! {
     PLATANERA = 35, "platanera", "Platanera", op=false, so=false, br=true, li=0, tex=["platanera", "platanera", "platanera"];
     BLACKBERRY_BUSH = 36, "blackberry_bush", "Arbusto de mora", op=false, so=true, br=true, li=0, tex=["blackberry_bush", "blackberry_bush", "blackberry_bush"];
     GUAVA_LEAVES = 37, "guava_leaves", "Hojas de guayabo", op=false, so=true, br=true, li=0, tex=["guava_leaves", "guava_leaves", "guava_leaves"];
+    FIRE = 38, "fire", "Fuego", op=false, so=false, br=false, li=12, tex=["fire", "fire", "fire"];
+    BEEHIVE = 39, "beehive", "Colmena", op=true, so=true, br=true, li=0, tex=["beehive_top", "beehive_side", "beehive_top"];
 }
 
 pub fn blocks() -> &'static [BlockDef] {

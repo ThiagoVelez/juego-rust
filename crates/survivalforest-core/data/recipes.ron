@@ -33,6 +33,9 @@
         (id: "machete_iron", kind: Shaped(rows: ["  M", " M ", "S  "], key: [('M', "iron_ingot"), ('S', "stick")]), output: ("machete_iron", 1)),
     ],
     smelting: [
+        (input: "beef_raw", output: "beef_cooked", xp: 0.35),
+        (input: "chicken_raw", output: "chicken_cooked", xp: 0.35),
+        (input: "goat_raw", output: "goat_cooked", xp: 0.35),
         (input: "copper_ore_item", output: "copper_ingot", xp: 1.0),
         (input: "iron_ore_item", output: "iron_ingot", xp: 1.0),
         (input: "gold_ore_item", output: "gold_ingot", xp: 1.5),
