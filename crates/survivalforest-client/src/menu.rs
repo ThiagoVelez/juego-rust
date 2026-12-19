@@ -49,6 +49,7 @@ pub enum Action {
     SaveAndQuit,
     ViewDistance(i32),
     Fov(i32),
+    Volume(i32),
     Sensitivity(i32),
 }
 
@@ -363,6 +364,11 @@ pub fn rebuild_menu(
                         Action::Fov(5),
                     ));
                     c.spawn(row(
+                        format!("Volumen: {} %", (s.volume * 100.0).round() as i32),
+                        Action::Volume(-1),
+                        Action::Volume(1),
+                    ));
+                    c.spawn(row(
                         format!("Sensibilidad del ratón: {:.1}", s.sensitivity),
                         Action::Sensitivity(-1),
                         Action::Sensitivity(1),
@@ -547,6 +553,10 @@ pub fn handle_actions(
         }
         Action::Fov(d) => {
             settings.fov = (settings.fov + d as f32).clamp(60.0, 110.0);
+            settings.save();
+        }
+        Action::Volume(d) => {
+            settings.volume = ((settings.volume * 10.0).round() + d as f32).clamp(0.0, 10.0) / 10.0;
             settings.save();
         }
         Action::Sensitivity(d) => {

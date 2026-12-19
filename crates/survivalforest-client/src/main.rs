@@ -45,6 +45,13 @@ fn arg_after(name: &str) -> Option<String> {
 }
 
 fn main() {
+    if let Some(dir) = arg_after("--exportar-sonidos") {
+        match audio::export_all(std::path::Path::new(&dir)) {
+            Ok(n) => println!("{n} sonidos escritos en {dir}"),
+            Err(e) => eprintln!("No se pudieron escribir los sonidos: {e}"),
+        }
+        return;
+    }
     let smoke = std::env::args().any(|a| a == "--smoke").then(|| {
         arg_after("--smoke")
             .and_then(|s| s.parse().ok())
@@ -94,7 +101,6 @@ fn main() {
     .init_resource::<menu::CreateForm>()
     .init_resource::<hud::ShowDebug>()
     .add_message::<RemeshRequest>()
-    .add_message::<audio::PlaySound>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
     .add_systems(
@@ -209,6 +215,13 @@ fn main() {
             ),
         )
         .expect("fuente");
+    audio::register(&mut app);
+    app.add_systems(Update, (audio::play_sounds, audio::update_loops))
+        .add_systems(
+            OnEnter(AppState::InGame),
+            audio::spawn_loops.run_if(|q: Query<(), With<audio::WeatherLoop>>| q.is_empty()),
+        )
+        .add_systems(OnEnter(AppState::Menu), audio::despawn_loops);
     if let Some(s) = smoke {
         app.insert_resource(Smoke(s))
             .add_systems(Startup, smoke_start)

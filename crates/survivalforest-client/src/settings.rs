@@ -11,6 +11,13 @@ pub struct Settings {
     /// 0,1..=4.
     pub sensitivity: f32,
     pub language: String,
+    /// Volumen general (0..=1).
+    #[serde(default = "default_volume")]
+    pub volume: f32,
+}
+
+fn default_volume() -> f32 {
+    0.8
 }
 
 impl Default for Settings {
@@ -20,6 +27,7 @@ impl Default for Settings {
             fov: 75.0,
             sensitivity: 1.0,
             language: "es".into(),
+            volume: default_volume(),
         }
     }
 }
@@ -29,6 +37,7 @@ impl Settings {
         self.view_distance = self.view_distance.clamp(4, 32);
         self.fov = self.fov.clamp(60.0, 110.0);
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
+        self.volume = self.volume.clamp(0.0, 1.0);
         self
     }
 
@@ -98,11 +107,21 @@ mod tests {
             fov: 300.0,
             sensitivity: -1.0,
             language: "es".into(),
+            volume: 3.0,
         }
         .clamped();
+        assert_eq!(s.volume, 1.0);
         assert_eq!(s.view_distance, 32);
         assert_eq!(s.fov, 110.0);
         assert!(s.sensitivity >= 0.1);
         assert_eq!(Settings::default().view_distance, 12);
+    }
+
+    #[test]
+    fn old_settings_file_gets_default_volume() {
+        let s: Settings =
+            ron::from_str("(view_distance: 10, fov: 80.0, sensitivity: 1.0, language: \"es\")")
+                .unwrap();
+        assert_eq!(s.volume, 0.8);
     }
 }

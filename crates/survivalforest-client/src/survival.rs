@@ -325,6 +325,10 @@ pub fn life_step(
             });
             if let Some(edit) = ex.fires.ignite(&*world, at) {
                 set_block(&mut world, edit.0, edit.1, &mut remesh);
+                sounds.push(PlaySound {
+                    what: Sfx::Fire,
+                    pos: Some(pos),
+                });
             }
             let ev = ex.mobs.strike(pos);
             apply_mob_events(ev, &mut st, ex, mode, &mut p.vel, feet, &mut sounds);
@@ -338,6 +342,13 @@ pub fn life_step(
     // Fuego.
     let raining = ex.weather.raining();
     for (pos, b) in ex.fires.tick(&*world, raining, dt) {
+        if b == survivalforest_core::block::FIRE {
+            let at = DVec3::new(pos.x as f64 + 0.5, pos.y as f64, pos.z as f64 + 0.5);
+            sounds.push(PlaySound {
+                what: Sfx::Fire,
+                pos: Some(at),
+            });
+        }
         set_block(&mut world, pos, b, &mut remesh);
     }
     if ex.fires.burning_at(&Aabb::player(feet)) && !st.dead {
