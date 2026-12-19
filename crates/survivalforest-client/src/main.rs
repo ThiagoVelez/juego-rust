@@ -7,11 +7,13 @@
     clippy::type_complexity
 )]
 
+mod audio;
 mod drops_view;
 mod hud;
 mod icons;
 mod interact;
 mod menu;
+mod mobs_view;
 mod player;
 mod render;
 mod screens;
@@ -91,6 +93,7 @@ fn main() {
     .init_resource::<menu::CreateForm>()
     .init_resource::<hud::ShowDebug>()
     .add_message::<RemeshRequest>()
+    .add_message::<audio::PlaySound>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
     .add_systems(
@@ -98,6 +101,7 @@ fn main() {
         (
             session::leave_world.run_if(resource_exists::<World>),
             drops_view::despawn_drops,
+            mobs_view::despawn_mobs,
             screens::reset_screens,
             session::spawn_menu_camera,
             menu::on_enter_menu,
@@ -120,6 +124,7 @@ fn main() {
         (
             player::physics_step,
             survival::survival_step,
+            survival::life_step,
             sky::advance_time,
         )
             .chain()
@@ -161,6 +166,7 @@ fn main() {
             interact::drop_held,
             interact::draw_outline,
             drops_view::sync_drops,
+            mobs_view::sync_mobs,
             hud::update_hud,
             screens::open_screens,
             screens::build_screen,

@@ -160,7 +160,12 @@ pub fn enter_world(
     if meta.mode == survivalforest_core::GameMode::Creative {
         crate::interact::creative_start_bar(&mut state);
     }
-    let mut extras = crate::survival::WorldExtras::default();
+    let mut extras = crate::survival::WorldExtras {
+        mobs: survivalforest_sim::mobs::Mobs::new(meta.seed),
+        weather: survivalforest_sim::persist::load_weather(&dir, meta.seed),
+        fires: survivalforest_sim::persist::load_fires(&dir, meta.seed),
+        ..Default::default()
+    };
     crate::survival::load_nearby_regions(&dir, &mut extras, feet);
     commands.insert_resource(state);
     commands.insert_resource(extras);
@@ -207,6 +212,12 @@ pub fn save_world(
     if let Some((st, ex)) = surv {
         if let Err(e) = survivalforest_sim::persist::save_survival(&world.dir, &st.to_save()) {
             warn!("No se pudo guardar el inventario: {e}");
+        }
+        if let Err(e) = survivalforest_sim::persist::save_weather(&world.dir, &ex.weather) {
+            warn!("No se pudo guardar el clima: {e}");
+        }
+        if let Err(e) = survivalforest_sim::persist::save_fires(&world.dir, &ex.fires) {
+            warn!("No se pudo guardar el fuego: {e}");
         }
         let mut regions = survivalforest_sim::persist::regions_in(&ex.be, &ex.items, &ex.mobs.list);
         regions.extend(ex.loaded.iter().copied());
