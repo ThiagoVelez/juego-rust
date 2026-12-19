@@ -200,21 +200,9 @@ pub fn enter_remote(
     commands.remove_resource::<crate::net_remote::PendingRemote>();
     let mode = crate::net_wire::mode_from_u8(w.mode);
     let gen_ = Arc::new(WorldGen::new(w.seed));
-    // Carpeta propia solo para los marcadores y el mapa de esa partida; el mundo no se guarda.
-    let folder: String = w
-        .world
-        .chars()
-        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '_' || *c == '-')
-        .take(32)
-        .collect();
-    let folder = if folder.trim().is_empty() {
-        "partida".to_string()
-    } else {
-        folder.trim().to_string()
-    };
     let dir = survivalforest_world::save::data_dir()
-        .join("lan")
-        .join(folder);
+        .join("servidores")
+        .join(remote_folder(&w.world, w.seed));
     let _ = std::fs::create_dir_all(&dir);
     let spawn = PlayerSave {
         pos: [
@@ -486,8 +474,27 @@ pub fn toggle_pause(
     }
 }
 
+/// Carpeta de una partida ajena (solo marcadores y mapa; el mundo no se guarda):
+/// `<nombre>-<semilla>`, con el nombre limpio de caracteres raros.
+pub fn remote_folder(world: &str, seed: u64) -> String {
+    let name: String = world
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '_' || *c == '-')
+        .take(32)
+        .collect();
+    let name = name.trim();
+    format!("{}-{seed}", if name.is_empty() { "partida" } else { name })
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn remote_folder_has_name_and_seed() {
+        assert_eq!(super::remote_folder("Mi mundo", 42), "Mi mundo-42");
+        assert_eq!(super::remote_folder("../../etc", 7), "etc-7");
+        assert_eq!(super::remote_folder("///", 7), "partida-7");
+    }
     use super::*;
     use survivalforest_core::block::AIR;
 

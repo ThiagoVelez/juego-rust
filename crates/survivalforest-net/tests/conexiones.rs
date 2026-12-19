@@ -220,3 +220,16 @@ fn host_and_client_are_send_and_sync() {
     check::<survivalforest_net::client::Client>();
     check::<survivalforest_net::client::Listener>();
 }
+
+#[test]
+fn overlong_name_rejected() {
+    use survivalforest_net::host::check_hello;
+    let i = info(5000);
+    let long = "A".repeat(survivalforest_net::MAX_NAME + 1);
+    assert_eq!(
+        check_hello(&i, &hello(&long), &[], 1),
+        Err(RejectReason::Bad)
+    );
+    let ok = "Á".repeat(survivalforest_net::MAX_NAME);
+    assert_eq!(check_hello(&i, &hello(&ok), &[], 1), Ok(()));
+}

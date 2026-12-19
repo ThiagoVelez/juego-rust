@@ -107,7 +107,7 @@ pub fn check_hello(
         return Err(RejectReason::Full);
     }
     let name = h.name.trim();
-    if name.is_empty() {
+    if name.is_empty() || name.chars().count() > crate::MAX_NAME {
         return Err(RejectReason::Bad);
     }
     if same_name(name, &info.host_name) || taken.iter().any(|t| same_name(t, name)) {
