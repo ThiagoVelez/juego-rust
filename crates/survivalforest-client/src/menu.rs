@@ -47,6 +47,8 @@ pub enum Action {
     Focus(Field),
     Resume,
     SaveAndQuit,
+    OpenLan,
+    CloseLan,
     ViewDistance(i32),
     Fov(i32),
     Volume(i32),
@@ -161,8 +163,9 @@ pub fn rebuild_menu(
     form: Res<CreateForm>,
     settings: Res<Settings>,
     roots: Query<Entity, With<MenuRoot>>,
+    net: Res<crate::net_host::NetRole>,
 ) {
-    if !screen.is_changed() && !form.is_changed() && !settings.is_changed() {
+    if !screen.is_changed() && !form.is_changed() && !settings.is_changed() && !net.is_changed() {
         return;
     }
     for e in &roots {
@@ -406,6 +409,11 @@ pub fn rebuild_menu(
             .with_children(|c| {
                 c.spawn(txt("Pausa", 30.0, TEXT));
                 c.spawn(button("Volver al juego", Action::Resume, 300.0, false));
+                if net.host().is_some() {
+                    c.spawn(button("Cerrar LAN", Action::CloseLan, 300.0, false));
+                } else {
+                    c.spawn(button("Abrir a LAN", Action::OpenLan, 300.0, false));
+                }
                 c.spawn(button("Ajustes", Action::OpenSettings, 300.0, false));
                 c.spawn(button(
                     "Guardar y salir al título",
@@ -490,6 +498,7 @@ pub fn handle_actions(
     mut vd: ResMut<ViewDistance>,
     mut exit: MessageWriter<AppExit>,
     mut cursor: Single<&mut bevy::window::CursorOptions>,
+    mut lan: ResMut<crate::net_host::LanRequest>,
 ) {
     let Some(a) = ui.0.take() else { return };
     let in_pause = *state.get() == AppState::Paused;
@@ -555,6 +564,12 @@ pub fn handle_actions(
             cursor.visible = false;
         }
         Action::SaveAndQuit => next.set(AppState::Menu),
+        Action::OpenLan | Action::CloseLan => {
+            lan.0 = Some(matches!(a, Action::OpenLan));
+            next.set(AppState::InGame);
+            cursor.grab_mode = bevy::window::CursorGrabMode::Locked;
+            cursor.visible = false;
+        }
         Action::ViewDistance(d) => {
             settings.view_distance = (settings.view_distance as i32 + d).clamp(4, 32) as u32;
             vd.0 = settings.view_distance;

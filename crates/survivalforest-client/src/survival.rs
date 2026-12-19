@@ -296,10 +296,12 @@ pub fn life_step(
     mut ex: ResMut<WorldExtras>,
     mut remesh: MessageWriter<RemeshRequest>,
     mut sound_out: MessageWriter<PlaySound>,
+    mut net: ResMut<crate::net_host::NetRole>,
     q: Single<(&mut Player, &WorldPos)>,
 ) {
     let dt = time.delta_secs();
     let (mut p, wp) = q.into_inner();
+    let mut host = net.host_mut();
     let feet = wp.pos;
     let mode = mode.0;
     let ex = &mut *ex;
@@ -336,6 +338,11 @@ pub fn life_step(
                 let d = st.vitals.damage(tuning().lightning_damage, mode);
                 hurt(&mut st, d);
             }
+            if let Some(h) = host.as_deref_mut() {
+                for r in h.remotes.values().filter(|r| r.pos.distance(pos) < 3.0) {
+                    h.hurts.push((r.id, tuning().lightning_damage, pos));
+                }
+            }
         }
     }
 
@@ -365,13 +372,16 @@ pub fn life_step(
     // Criaturas.
     let night = gt.time.night();
     let dark = ex.weather.darkness();
-    let players = [PlayerView {
+    let mut players = vec![PlayerView {
         id: 0,
         feet,
         mode,
         held: st.inv.held().map(|h| h.item),
         alive: !st.dead,
     }];
+    if let Some(h) = host.as_deref() {
+        players.extend(h.views());
+    }
     let w = &*world;
     let light = |b: BlockPos| light_for_mobs(w, b, night, dark);
     let gen_ = w.gen_.clone();
@@ -387,6 +397,10 @@ pub fn life_step(
         fires: &ex.fires,
     };
     let ev = ex.mobs.tick(&ctx);
+    let (ev, remote) = crate::net_host::split_remote_attacks(ev);
+    if let Some(h) = host {
+        h.hurts.extend(remote);
+    }
     apply_mob_events(ev, &mut st, ex, mode, &mut p.vel, feet, &mut sounds);
     for s in sounds {
         sound_out.write(s);

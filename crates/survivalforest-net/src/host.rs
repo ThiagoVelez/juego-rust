@@ -79,7 +79,8 @@ struct Shared {
 pub struct Host {
     port: u16,
     shared: Arc<Mutex<Shared>>,
-    events: Receiver<HostEvent>,
+    /// En un Mutex para que `Host` sea `Sync` (el juego lo guarda en un recurso).
+    events: Mutex<Receiver<HostEvent>>,
     closed: Arc<AtomicBool>,
 }
 
@@ -274,7 +275,7 @@ impl Host {
         Ok(Host {
             port,
             shared,
-            events: erx,
+            events: Mutex::new(erx),
             closed,
         })
     }
@@ -285,7 +286,8 @@ impl Host {
 
     /// Lo que llegó desde el último `poll`.
     pub fn poll(&self) -> Vec<HostEvent> {
-        self.events.try_iter().collect()
+        let rx = self.events.lock().unwrap_or_else(|e| e.into_inner());
+        rx.try_iter().collect()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Shared> {

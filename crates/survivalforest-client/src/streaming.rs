@@ -49,6 +49,10 @@ pub struct World {
     pub store: RegionStore,
     pub meta: WorldMeta,
     pub dir: PathBuf,
+    /// Cambios de bloques desde la última vez que se vaciaron (los reenvía el anfitrión LAN).
+    pub edits: Vec<(BlockPos, BlockId)>,
+    /// Si es false, `set_block` no apunta nada en `edits`.
+    pub log_edits: bool,
 }
 
 impl ChunkAccess for World {
@@ -61,6 +65,18 @@ impl ChunkAccess for World {
 }
 
 impl World {
+    /// Bytes de una columna con cambios respecto a lo generado, para enviarla por la red.
+    /// En memoria y modificada: se codifica. Si no, la guardada en disco. Si tampoco hay,
+    /// None («genérala tú»).
+    pub fn encoded(&mut self, p: ChunkPos) -> Option<Vec<u8>> {
+        if let Some(c) = self.columns.get(&p)
+            && c.dirty
+        {
+            return survivalforest_world::encode_chunk(c).ok();
+        }
+        self.store.load_raw(p)
+    }
+
     /// Guarda en disco todos los chunks modificados.
     pub fn save_all(&mut self) {
         for c in self.columns.values_mut() {
@@ -79,6 +95,20 @@ impl World {
 
 #[derive(Resource)]
 pub struct ViewDistance(pub u32);
+
+/// Otros centros alrededor de los que mantener columnas cargadas, sin mallarlas
+/// (los jugadores remotos de una partida LAN).
+#[derive(Resource, Default)]
+pub struct ExtraFoci(pub Vec<ChunkPos>);
+
+/// Radio en chunks que se mantiene cargado alrededor de cada jugador remoto.
+pub const REMOTE_RADIUS: i32 = 4;
+
+/// ¿Queda `p` fuera de todos los centros extra (con margen)?
+pub fn far_from_all(p: ChunkPos, foci: &[ChunkPos], keep: i32) -> bool {
+    foci.iter()
+        .all(|c| (p.x - c.x).abs() > keep || (p.z - c.z).abs() > keep)
+}
 
 #[derive(Resource, Default)]
 pub struct FloatingOrigin(pub ChunkPos);
@@ -127,6 +157,9 @@ pub fn set_block(
         return false;
     };
     col.set(pos.local(), id);
+    if world.log_edits {
+        world.edits.push((pos, id));
+    }
     relight_around(world, pos);
     for c in remesh_targets(pos) {
         remesh.write(RemeshRequest(c));
@@ -178,14 +211,21 @@ pub fn stream_chunks(
     mut remesh: MessageReader<RemeshRequest>,
     mut meshes: ResMut<Assets<Mesh>>,
     mats: Res<BlockMaterials>,
+    extra: Option<Res<ExtraFoci>>,
 ) {
     let center = BlockPos::new(focus.0.x.floor() as i32, 0, focus.0.z.floor() as i32).chunk();
     let vd = vd.0 as i32;
     let pool = AsyncComputeTaskPool::get();
+    let foci: Vec<ChunkPos> = extra.map(|e| e.0.clone()).unwrap_or_default();
 
-    // 1. Cargar o generar lo que falta (radio vd + 1 para tener vecinos al mallar).
+    // 1. Cargar o generar lo que falta (radio vd + 1 para tener vecinos al mallar), y un
+    //    radio de 4 alrededor de cada jugador remoto (sin mallar).
     //    Del disco solo se leen los bytes aquí; decodificar, generar e iluminar va en tareas.
-    for p in spiral(center, vd + 1) {
+    let mut wanted = spiral(center, vd + 1);
+    for f in &foci {
+        wanted.extend(spiral(*f, REMOTE_RADIUS));
+    }
+    for p in wanted {
         if st.gen_tasks.len() >= MAX_TASKS {
             break;
         }
@@ -299,7 +339,10 @@ pub fn stream_chunks(
 
     // 4. Descargar (y guardar) lo lejano.
     let gone = to_unload(world.columns.keys().copied(), center, vd + 3);
-    for p in gone {
+    for p in gone
+        .into_iter()
+        .filter(|p| far_from_all(*p, &foci, REMOTE_RADIUS + 2))
+    {
         if let Some(c) = world.columns.remove(&p)
             && c.dirty
         {
@@ -357,6 +400,17 @@ mod tests {
         let mut out = to_unload(loaded.iter().copied(), ChunkPos::new(0, 0), 4);
         out.sort();
         assert_eq!(out, vec![ChunkPos::new(-7, 7), ChunkPos::new(5, 0)]);
+    }
+
+    #[test]
+    fn remote_foci_keep_columns() {
+        let foci = [ChunkPos::new(100, 0)];
+        assert!(!far_from_all(ChunkPos::new(104, 2), &foci, 6));
+        assert!(far_from_all(ChunkPos::new(107, 0), &foci, 6));
+        assert!(
+            far_from_all(ChunkPos::new(0, 0), &[], 6),
+            "sin remotos, todo está lejos"
+        );
     }
 
     #[test]

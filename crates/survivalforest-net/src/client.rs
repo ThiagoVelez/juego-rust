@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub struct Client {
-    rx: Receiver<ToClient>,
+    rx: Mutex<Receiver<ToClient>>,
     tx: Sender<ToHost>,
     alive: Arc<AtomicBool>,
     stream: TcpStream,
@@ -86,7 +86,7 @@ impl Client {
         }
         Ok((
             Client {
-                rx: in_rx,
+                rx: Mutex::new(in_rx),
                 tx: out_tx,
                 alive,
                 stream,
@@ -97,7 +97,8 @@ impl Client {
     }
 
     pub fn poll(&self) -> Vec<ToClient> {
-        self.rx.try_iter().collect()
+        let rx = self.rx.lock().unwrap_or_else(|e| e.into_inner());
+        rx.try_iter().collect()
     }
 
     pub fn send(&self, msg: ToHost) {

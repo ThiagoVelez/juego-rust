@@ -212,3 +212,11 @@ fn heartbeat_timeout_drops_silent_peer() {
     assert!(c.alive());
     assert_eq!(h.players(), 2);
 }
+
+#[test]
+fn host_and_client_are_send_and_sync() {
+    fn check<T: Send + Sync>() {}
+    check::<survivalforest_net::host::Host>();
+    check::<survivalforest_net::client::Client>();
+    check::<survivalforest_net::client::Listener>();
+}

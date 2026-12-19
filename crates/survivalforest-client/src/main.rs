@@ -17,6 +17,8 @@ mod map_tiles;
 mod map_view;
 mod menu;
 mod mobs_view;
+mod net_host;
+mod net_wire;
 mod player;
 mod recipes_view;
 mod render;
@@ -106,6 +108,10 @@ fn main() {
     .init_resource::<hud::ShowDebug>()
     .init_resource::<recipes_view::RecipeBrowser>()
     .init_resource::<map_view::MapState>()
+    .init_resource::<net_host::NetRole>()
+    .init_resource::<net_host::LanRequest>()
+    .init_resource::<net_host::Notices>()
+    .init_resource::<streaming::ExtraFoci>()
     .add_message::<RemeshRequest>()
     .add_systems(Startup, (setup_materials, sky::setup_sky, hud::setup_icons))
     // Estados
@@ -113,6 +119,7 @@ fn main() {
         OnEnter(AppState::Menu),
         (
             map_view::save_and_drop,
+            net_host::close_lan_on_leave,
             session::leave_world.run_if(resource_exists::<World>),
             drops_view::despawn_drops,
             mobs_view::despawn_mobs,
@@ -158,10 +165,19 @@ fn main() {
             player::physics_step,
             survival::survival_step,
             survival::life_step,
+            net_host::host_step,
             sky::advance_time,
         )
             .chain()
-            .run_if(in_state(AppState::InGame)),
+            // Con la LAN abierta el mundo sigue en marcha aunque el anfitrión esté en pausa.
+            .run_if(net_host::sim_running),
+    )
+    .add_systems(
+        Update,
+        (
+            net_host::lan_requests.run_if(resource_exists::<World>),
+            net_host::tick_notices,
+        ),
     )
     // Menús
     .add_systems(

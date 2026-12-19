@@ -10,6 +10,7 @@ pub mod fire;
 pub mod furnace;
 pub mod grindstone;
 pub mod inventory;
+pub mod lan;
 pub mod look;
 pub mod loot;
 pub mod markers;

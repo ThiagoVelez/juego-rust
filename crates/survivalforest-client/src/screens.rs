@@ -367,6 +367,8 @@ pub fn open_screens(
     mut esc: ResMut<EscConsumed>,
     world: Option<Res<crate::streaming::World>>,
     rb: Res<crate::recipes_view::RecipeBrowser>,
+    net: Res<crate::net_host::NetRole>,
+    mut notices: ResMut<crate::net_host::Notices>,
     mut cursor: Single<&mut CursorOptions>,
     q: Single<&WorldPos, With<Player>>,
 ) {
@@ -380,7 +382,19 @@ pub fn open_screens(
             ss.screen = GameScreen::Death;
         }
     } else if let Some((b, pos)) = open.0.take() {
-        if ss.screen == GameScreen::None {
+        // En una partida LAN, un baúl u horno que tiene abierto otro jugador no se abre.
+        let busy = net
+            .host()
+            .and_then(|h| h.locks.holder(pos))
+            .is_some_and(|c| c != crate::net_host::HOST_CONN)
+            && matches!(b, CHEST | FURNACE | FURNACE_LIT);
+        if busy {
+            notices.push(if b == CHEST {
+                "El baúl está en uso"
+            } else {
+                "El horno está en uso"
+            });
+        } else if ss.screen == GameScreen::None {
             ss.screen = match b {
                 CRAFTING_TABLE => GameScreen::Table(pos),
                 FURNACE | FURNACE_LIT => GameScreen::Furnace(pos),

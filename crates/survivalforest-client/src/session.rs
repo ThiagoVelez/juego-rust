@@ -175,6 +175,8 @@ pub fn enter_world(
         store: RegionStore::open(&dir).expect("carpeta del mundo"),
         meta,
         dir,
+        edits: Vec::new(),
+        log_edits: false,
     });
 }
 

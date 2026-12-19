@@ -17,6 +17,31 @@ pub struct Settings {
     /// Panel «qué estoy mirando».
     #[serde(default = "yes")]
     pub info_panel: bool,
+    /// Nombre en las partidas LAN (hasta 16 caracteres).
+    #[serde(default = "default_name")]
+    pub player_name: String,
+}
+
+pub const MAX_NAME: usize = 16;
+
+/// «Jugador» y tres cifras al azar (se guardan con los ajustes).
+pub fn default_name() -> String {
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() ^ d.as_secs() as u32)
+        .unwrap_or(0);
+    format!("Jugador{:03}", n % 1000)
+}
+
+/// Un nombre de jugador válido: sin espacios a los lados, letras, cifras, espacio, `_` o `-`,
+/// y de 1 a 16 caracteres.
+pub fn clean_name(s: &str) -> Option<String> {
+    let t = s.trim();
+    let ok = !t.is_empty()
+        && t.chars().count() <= MAX_NAME
+        && t.chars()
+            .all(|c| c.is_alphanumeric() || c == ' ' || c == '_' || c == '-');
+    ok.then(|| t.to_string())
 }
 
 fn yes() -> bool {
@@ -36,6 +61,7 @@ impl Default for Settings {
             language: "es".into(),
             volume: default_volume(),
             info_panel: true,
+            player_name: default_name(),
         }
     }
 }
@@ -46,6 +72,9 @@ impl Settings {
         self.fov = self.fov.clamp(60.0, 110.0);
         self.sensitivity = self.sensitivity.clamp(0.1, 4.0);
         self.volume = self.volume.clamp(0.0, 1.0);
+        if clean_name(&self.player_name).is_none() {
+            self.player_name = default_name();
+        }
         self
     }
 
@@ -117,12 +146,17 @@ mod tests {
             language: "es".into(),
             volume: 3.0,
             info_panel: true,
+            player_name: "  ".into(),
         }
         .clamped();
         assert_eq!(s.volume, 1.0);
         assert_eq!(s.view_distance, 32);
         assert_eq!(s.fov, 110.0);
         assert!(s.sensitivity >= 0.1);
+        assert!(
+            s.player_name.starts_with("Jugador"),
+            "un nombre vacío se cambia"
+        );
         assert_eq!(Settings::default().view_distance, 12);
     }
 
@@ -133,5 +167,15 @@ mod tests {
                 .unwrap();
         assert_eq!(s.volume, 0.8);
         assert!(s.info_panel, "los ajustes viejos traen el panel encendido");
+        assert!(s.player_name.starts_with("Jugador") && s.player_name.chars().count() == 10);
+    }
+
+    #[test]
+    fn player_names_checked() {
+        assert_eq!(clean_name(" Ana "), Some("Ana".into()));
+        assert_eq!(clean_name(""), None);
+        assert_eq!(clean_name("abcdefghijklmnopq"), None, "17 caracteres");
+        assert_eq!(clean_name("../x"), None);
+        assert_eq!(clean_name("Ñoño_2"), Some("Ñoño_2".into()));
     }
 }
